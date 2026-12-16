@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.18)
+project(sonicbridge CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_library(sonicbridge SHARED bridge.cpp)
+target_include_directories(sonicbridge PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+find_library(log-lib log)
+target_link_libraries(sonicbridge ${log-lib} dl)

@@ -1,0 +1,443 @@
+// Ponte JNI minima entre o app Kotlin e um nucleo libretro (Genesis Plus GX).
+#include <jni.h>
+#include <android/log.h>
+#include <dlfcn.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <string>
+#include <map>
+#include <vector>
+#include <mutex>
+#include <atomic>
+#include <algorithm>
+#include "libretro.h"
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "Sonic3Port", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "Sonic3Port", __VA_ARGS__)
+
+namespace {
+
+void *g_lib = nullptr;
+
+void (*p_set_environment)(retro_environment_t) = nullptr;
+void (*p_set_video_refresh)(retro_video_refresh_t) = nullptr;
+void (*p_set_audio_sample)(retro_audio_sample_t) = nullptr;
+void (*p_set_audio_sample_batch)(retro_audio_sample_batch_t) = nullptr;
+void (*p_set_input_poll)(retro_input_poll_t) = nullptr;
+void (*p_set_input_state)(retro_input_state_t) = nullptr;
+void (*p_init)() = nullptr;
+void (*p_deinit)() = nullptr;
+void (*p_get_system_info)(retro_system_info *) = nullptr;
+void (*p_get_av_info)(retro_system_av_info *) = nullptr;
+void (*p_set_controller_port_device)(unsigned, unsigned) = nullptr;
+void (*p_reset)() = nullptr;
+void (*p_run)() = nullptr;
+size_t (*p_serialize_size)() = nullptr;
+bool (*p_serialize)(void *, size_t) = nullptr;
+bool (*p_unserialize)(const void *, size_t) = nullptr;
+void (*p_cheat_reset)() = nullptr;
+void (*p_cheat_set)(unsigned, bool, const char *) = nullptr;
+bool (*p_load_game)(const retro_game_info *) = nullptr;
+void (*p_unload_game)() = nullptr;
+void *(*p_get_memory_data)(unsigned) = nullptr;
+size_t (*p_get_memory_size)(unsigned) = nullptr;
+
+std::string g_system_dir, g_save_dir;
+std::map<std::string, std::string> g_vars;
+std::mutex g_var_mx;
+std::atomic<bool> g_var_dirty{false};
+
+unsigned g_pixfmt = RETRO_PIXEL_FORMAT_RGB565;
+
+std::vector<uint8_t> g_front;  // BGRA (XRGB8888 little endian)
+std::mutex g_frame_mx;
+int g_fw = 0, g_fh = 0;
+bool g_new_frame = false;
+
+std::vector<int16_t> g_audio;
+std::mutex g_audio_mx;
+double g_rate = 44100.0, g_fps = 60.0;
+
+std::atomic<uint32_t> g_input[2] = {{0}, {0}};
+
+std::vector<uint8_t> g_romdata;
+std::string g_rompath;
+bool g_game_loaded = false;
+
+// ---- rebobinar ----
+std::vector<std::vector<uint8_t>> g_rew;
+int g_rew_head = 0, g_rew_count = 0, g_rew_cap = 0, g_rew_tick = 0;
+const int g_rew_interval = 3;
+size_t g_state_size = 0;
+bool g_rew_on = false;
+
+void rew_alloc() {
+    g_rew.clear();
+    g_rew_head = g_rew_count = g_rew_tick = 0;
+    g_state_size = p_serialize_size ? p_serialize_size() : 0;
+    if (g_state_size == 0) { g_rew_cap = 0; return; }
+    size_t cap = std::min<size_t>(120, (64u << 20) / g_state_size);
+    g_rew_cap = (int)cap;
+    g_rew.assign(g_rew_cap, std::vector<uint8_t>());
+}
+void rew_push() {
+    if (g_rew_cap == 0) return;
+    auto &v = g_rew[g_rew_head];
+    v.resize(g_state_size);
+    if (p_serialize(v.data(), g_state_size)) {
+        g_rew_head = (g_rew_head + 1) % g_rew_cap;
+        if (g_rew_count < g_rew_cap) g_rew_count++;
+    }
+}
+bool rew_pop() {
+    if (g_rew_cap == 0 || g_rew_count == 0) return false;
+    g_rew_head = (g_rew_head + g_rew_cap - 1) % g_rew_cap;
+    g_rew_count--;
+    auto &v = g_rew[g_rew_head];
+    return p_unserialize(v.data(), v.size());
+}
+
+// ---- callbacks ----
+void log_cb(enum retro_log_level level, const char *fmt, ...) {
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    __android_log_print(level >= RETRO_LOG_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_DEBUG, "GPGX", "%s", buf);
+}
+
+bool env_cb(unsigned cmd, void *data) {
+    switch (cmd) {
+        case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+            *(bool *)data = true;
+            return true;
+        case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
+            unsigned f = *(const unsigned *)data;
+            if (f == RETRO_PIXEL_FORMAT_XRGB8888 || f == RETRO_PIXEL_FORMAT_RGB565) {
+                g_pixfmt = f;
+                return true;
+            }
+            return false;
+        }
+        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+            *(const char **)data = g_system_dir.c_str();
+            return true;
+        case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+            *(const char **)data = g_save_dir.c_str();
+            return true;
+        case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+            ((retro_log_callback *)data)->log = log_cb;
+            return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE: {
+            auto *v = (retro_variable *)data;
+            std::lock_guard<std::mutex> lk(g_var_mx);
+            auto it = g_vars.find(v->key);
+            if (it == g_vars.end()) return false;
+            v->value = it->second.c_str();
+            return true;
+        }
+        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+            *(bool *)data = g_var_dirty.exchange(false);
+            return true;
+        case RETRO_ENVIRONMENT_SET_VARIABLES:
+        case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+        case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+        case RETRO_ENVIRONMENT_SET_GEOMETRY:
+        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+        case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
+        case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+            return true;
+        case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void video_cb(const void *data, unsigned w, unsigned h, size_t pitch) {
+    if (!data || w == 0 || h == 0 || w > 1024 || h > 1024) return;
+    std::lock_guard<std::mutex> lk(g_frame_mx);
+    g_front.resize((size_t)w * h * 4);
+    const uint8_t *src = (const uint8_t *)data;
+    uint8_t *dst = g_front.data();
+    if (g_pixfmt == RETRO_PIXEL_FORMAT_XRGB8888) {
+        for (unsigned y = 0; y < h; y++) memcpy(dst + (size_t)y * w * 4, src + y * pitch, (size_t)w * 4);
+    } else {
+        for (unsigned y = 0; y < h; y++) {
+            const uint16_t *s = (const uint16_t *)(src + y * pitch);
+            uint8_t *d = dst + (size_t)y * w * 4;
+            for (unsigned x = 0; x < w; x++) {
+                uint16_t p = s[x];
+                uint8_t r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+                d[0] = (b << 3) | (b >> 2);  // B
+                d[1] = (g << 2) | (g >> 4);  // G
+                d[2] = (r << 3) | (r >> 2);  // R
+                d[3] = 255;
+                d += 4;
+            }
+        }
+    }
+    g_fw = (int)w;
+    g_fh = (int)h;
+    g_new_frame = true;
+}
+
+void audio_push(const int16_t *d, size_t frames) {
+    std::lock_guard<std::mutex> lk(g_audio_mx);
+    g_audio.insert(g_audio.end(), d, d + frames * 2);
+    size_t cap = (size_t)(g_rate * 2 * 2);  // ate 2 s
+    if (g_audio.size() > cap) g_audio.erase(g_audio.begin(), g_audio.begin() + (g_audio.size() - cap));
+}
+void audio_sample_cb(int16_t l, int16_t r) {
+    int16_t t[2] = {l, r};
+    audio_push(t, 1);
+}
+size_t audio_batch_cb(const int16_t *d, size_t frames) {
+    audio_push(d, frames);
+    return frames;
+}
+void input_poll_cb() {}
+int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
+    if (port > 1 || device != RETRO_DEVICE_JOYPAD) return 0;
+    uint32_t m = g_input[port].load();
+    if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)(m & 0xFFFF);
+    return id < 16 ? (int16_t)((m >> id) & 1) : 0;
+}
+
+#define SYM(var, name) *(void **)(&var) = dlsym(g_lib, name)
+
+std::string jstr(JNIEnv *env, jstring s) {
+    const char *c = env->GetStringUTFChars(s, nullptr);
+    std::string r(c ? c : "");
+    if (c) env->ReleaseStringUTFChars(s, c);
+    return r;
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL Java_com_gustavo_sonic3port_Native_loadCore(JNIEnv *env, jclass, jstring corePath, jstring sysDir, jstring saveDir) {
+    g_system_dir = jstr(env, sysDir);
+    g_save_dir = jstr(env, saveDir);
+    std::string path = jstr(env, corePath);
+    g_lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!g_lib) {
+        LOGE("dlopen falhou: %s", dlerror());
+        return JNI_FALSE;
+    }
+    SYM(p_set_environment, "retro_set_environment");
+    SYM(p_set_video_refresh, "retro_set_video_refresh");
+    SYM(p_set_audio_sample, "retro_set_audio_sample");
+    SYM(p_set_audio_sample_batch, "retro_set_audio_sample_batch");
+    SYM(p_set_input_poll, "retro_set_input_poll");
+    SYM(p_set_input_state, "retro_set_input_state");
+    SYM(p_init, "retro_init");
+    SYM(p_deinit, "retro_deinit");
+    SYM(p_get_system_info, "retro_get_system_info");
+    SYM(p_get_av_info, "retro_get_system_av_info");
+    SYM(p_set_controller_port_device, "retro_set_controller_port_device");
+    SYM(p_reset, "retro_reset");
+    SYM(p_run, "retro_run");
+    SYM(p_serialize_size, "retro_serialize_size");
+    SYM(p_serialize, "retro_serialize");
+    SYM(p_unserialize, "retro_unserialize");
+    SYM(p_cheat_reset, "retro_cheat_reset");
+    SYM(p_cheat_set, "retro_cheat_set");
+    SYM(p_load_game, "retro_load_game");
+    SYM(p_unload_game, "retro_unload_game");
+    SYM(p_get_memory_data, "retro_get_memory_data");
+    SYM(p_get_memory_size, "retro_get_memory_size");
+    if (!p_set_environment || !p_init || !p_run || !p_load_game || !p_get_av_info || !p_serialize_size) {
+        LOGE("nucleo sem simbolos retro_* obrigatorios");
+        return JNI_FALSE;
+    }
+    p_set_environment(env_cb);
+    p_set_video_refresh(video_cb);
+    p_set_audio_sample(audio_sample_cb);
+    p_set_audio_sample_batch(audio_batch_cb);
+    p_set_input_poll(input_poll_cb);
+    p_set_input_state(input_state_cb);
+    p_init();
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_gustavo_sonic3port_Native_loadGame(JNIEnv *env, jclass, jstring romPath) {
+    g_rompath = jstr(env, romPath);
+    retro_system_info info;
+    memset(&info, 0, sizeof(info));
+    p_get_system_info(&info);
+    retro_game_info gi;
+    memset(&gi, 0, sizeof(gi));
+    gi.path = g_rompath.c_str();
+    if (!info.need_fullpath) {
+        FILE *f = fopen(g_rompath.c_str(), "rb");
+        if (!f) return JNI_FALSE;
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        g_romdata.resize(sz > 0 ? (size_t)sz : 0);
+        size_t rd = g_romdata.empty() ? 0 : fread(g_romdata.data(), 1, g_romdata.size(), f);
+        fclose(f);
+        if (rd != g_romdata.size() || g_romdata.empty()) return JNI_FALSE;
+        gi.data = g_romdata.data();
+        gi.size = g_romdata.size();
+    }
+    if (!p_load_game(&gi)) {
+        LOGE("retro_load_game falhou");
+        return JNI_FALSE;
+    }
+    g_game_loaded = true;
+    retro_system_av_info av;
+    memset(&av, 0, sizeof(av));
+    p_get_av_info(&av);
+    g_fps = av.timing.fps > 1 ? av.timing.fps : 60.0;
+    g_rate = av.timing.sample_rate > 1000 ? av.timing.sample_rate : 44100.0;
+    rew_alloc();
+    return JNI_TRUE;
+}
+
+JNIEXPORT jdoubleArray JNICALL Java_com_gustavo_sonic3port_Native_avInfo(JNIEnv *env, jclass) {
+    retro_system_av_info av;
+    memset(&av, 0, sizeof(av));
+    p_get_av_info(&av);
+    jdouble v[4] = {g_fps, g_rate, (double)av.geometry.base_width, (double)av.geometry.base_height};
+    jdoubleArray arr = env->NewDoubleArray(4);
+    env->SetDoubleArrayRegion(arr, 0, 4, v);
+    return arr;
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_runFrame(JNIEnv *, jclass) {
+    if (!g_game_loaded) return;
+    if (g_rew_on && ++g_rew_tick >= g_rew_interval) {
+        g_rew_tick = 0;
+        rew_push();
+    }
+    p_run();
+}
+
+JNIEXPORT jboolean JNICALL Java_com_gustavo_sonic3port_Native_rewind(JNIEnv *, jclass) {
+    if (!g_game_loaded || !rew_pop()) return JNI_FALSE;
+    p_run();
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_setRewind(JNIEnv *, jclass, jboolean on) {
+    g_rew_on = on;
+    g_rew_count = 0;
+    g_rew_head = 0;
+}
+
+JNIEXPORT jint JNICALL Java_com_gustavo_sonic3port_Native_getFrame(JNIEnv *env, jclass, jobject buf, jboolean peek) {
+    std::lock_guard<std::mutex> lk(g_frame_mx);
+    if (g_fw == 0 || g_fh == 0) return 0;
+    if (!peek && !g_new_frame) return 0;
+    void *dst = env->GetDirectBufferAddress(buf);
+    jlong cap = env->GetDirectBufferCapacity(buf);
+    size_t need = (size_t)g_fw * g_fh * 4;
+    if (!dst || (size_t)cap < need || g_front.size() < need) return 0;
+    memcpy(dst, g_front.data(), need);
+    if (!peek) g_new_frame = false;
+    return (g_fw << 16) | g_fh;
+}
+
+JNIEXPORT jint JNICALL Java_com_gustavo_sonic3port_Native_readAudio(JNIEnv *env, jclass, jshortArray out) {
+    std::lock_guard<std::mutex> lk(g_audio_mx);
+    jsize cap = env->GetArrayLength(out);
+    jsize n = (jsize)std::min<size_t>((size_t)cap & ~(size_t)1, g_audio.size());
+    if (n > 0) {
+        env->SetShortArrayRegion(out, 0, n, g_audio.data());
+        g_audio.erase(g_audio.begin(), g_audio.begin() + n);
+    }
+    return n;
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_clearAudio(JNIEnv *, jclass) {
+    std::lock_guard<std::mutex> lk(g_audio_mx);
+    g_audio.clear();
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_setInput(JNIEnv *, jclass, jint port, jint mask) {
+    if (port >= 0 && port < 2) g_input[port].store((uint32_t)mask);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_gustavo_sonic3port_Native_serialize(JNIEnv *env, jclass) {
+    if (!g_game_loaded) return nullptr;
+    size_t sz = p_serialize_size();
+    if (sz == 0) return nullptr;
+    std::vector<uint8_t> tmp(sz);
+    if (!p_serialize(tmp.data(), sz)) return nullptr;
+    jbyteArray arr = env->NewByteArray((jsize)sz);
+    env->SetByteArrayRegion(arr, 0, (jsize)sz, (const jbyte *)tmp.data());
+    return arr;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_gustavo_sonic3port_Native_unserialize(JNIEnv *env, jclass, jbyteArray data) {
+    if (!g_game_loaded) return JNI_FALSE;
+    jsize n = env->GetArrayLength(data);
+    std::vector<uint8_t> tmp((size_t)n);
+    env->GetByteArrayRegion(data, 0, n, (jbyte *)tmp.data());
+    return p_unserialize(tmp.data(), tmp.size()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_gustavo_sonic3port_Native_saveRam(JNIEnv *env, jclass) {
+    if (!g_game_loaded || !p_get_memory_data || !p_get_memory_size) return nullptr;
+    void *d = p_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    size_t sz = p_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    if (!d || sz == 0) return nullptr;
+    jbyteArray arr = env->NewByteArray((jsize)sz);
+    env->SetByteArrayRegion(arr, 0, (jsize)sz, (const jbyte *)d);
+    return arr;
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_loadSaveRam(JNIEnv *env, jclass, jbyteArray data) {
+    if (!g_game_loaded || !p_get_memory_data || !p_get_memory_size) return;
+    void *d = p_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    size_t sz = p_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    if (!d || sz == 0) return;
+    jsize n = env->GetArrayLength(data);
+    size_t cnt = std::min<size_t>(sz, (size_t)n);
+    env->GetByteArrayRegion(data, 0, (jsize)cnt, (jbyte *)d);
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_setOption(JNIEnv *env, jclass, jstring key, jstring value) {
+    std::lock_guard<std::mutex> lk(g_var_mx);
+    g_vars[jstr(env, key)] = jstr(env, value);
+    g_var_dirty.store(true);
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_setControllerDevice(JNIEnv *, jclass, jint port, jint device) {
+    if (p_set_controller_port_device) p_set_controller_port_device((unsigned)port, (unsigned)device);
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_cheatReset(JNIEnv *, jclass) {
+    if (p_cheat_reset) p_cheat_reset();
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_cheatSet(JNIEnv *env, jclass, jint index, jboolean enabled, jstring code) {
+    if (p_cheat_set) p_cheat_set((unsigned)index, enabled == JNI_TRUE, jstr(env, code).c_str());
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_reset(JNIEnv *, jclass) {
+    if (g_game_loaded && p_reset) p_reset();
+}
+
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_shutdown(JNIEnv *, jclass) {
+    if (g_game_loaded && p_unload_game) p_unload_game();
+    g_game_loaded = false;
+    if (p_deinit) p_deinit();
+    g_rew.clear();
+    g_rew_cap = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_frame_mx);
+        g_fw = g_fh = 0;
+        g_new_frame = false;
+    }
+    std::lock_guard<std::mutex> lk(g_audio_mx);
+    g_audio.clear();
+}
+
+}  // extern "C"
