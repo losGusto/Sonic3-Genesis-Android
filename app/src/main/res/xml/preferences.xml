@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory android:title="Vídeo">
+        <ListPreference
+            android:key="filter"
+            android:title="Filtro de imagem"
+            android:entries="@array/filter_names"
+            android:entryValues="@array/filter_values"
+            android:defaultValue="smooth"
+            app:useSimpleSummaryProvider="true" />
+        <SeekBarPreference
+            android:key="scan_strength"
+            android:title="Força das scanlines (filtros Scanlines/CRT)"
+            android:defaultValue="50"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <ListPreference
+            android:key="aspect"
+            android:title="Proporção da tela"
+            android:entries="@array/aspect_names"
+            android:entryValues="@array/aspect_values"
+            android:defaultValue="43"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            android:key="orientation"
+            android:title="Orientação"
+            android:entries="@array/orient_names"
+            android:entryValues="@array/orient_values"
+            android:defaultValue="auto"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="Áudio">
+        <SeekBarPreference
+            android:key="volume"
+            android:title="Volume"
+            android:defaultValue="100"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SwitchPreferenceCompat
+            android:key="mute"
+            android:title="Mudo"
+            android:defaultValue="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="Controles na tela">
+        <SeekBarPreference
+            android:key="ctl_opacity"
+            android:title="Opacidade dos botões"
+            android:defaultValue="60"
+            android:max="100"
+            app:min="10"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="ctl_scale"
+            android:title="Tamanho geral dos botões (%)"
+            android:defaultValue="100"
+            android:max="150"
+            app:min="50"
+            app:showSeekBarValue="true" />
+        <SwitchPreferenceCompat
+            android:key="haptic"
+            android:title="Vibrar ao tocar"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="dpad8"
+            android:title="Diagonais no direcional"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="show_xyz"
+            android:title="Mostrar botões X, Y e Z (controle de 6 botões)"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="six_button"
+            android:title="Usar controle de 6 botões no jogo"
+            android:defaultValue="false" />
+        <Preference
+            android:key="reset_layout"
+            android:title="Restaurar posição e tamanho dos botões"
+            android:summary="Para mover/redimensionar: pause o jogo e escolha &quot;Editar controles&quot;" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="Controle físico / teclado">
+        <Preference
+            android:key="remap"
+            android:title="Mapear botões do controle"
+            android:summary="Escolha qual botão do controle faz cada botão do Mega Drive. O 1º controle é o jogador 1 e o 2º é o jogador 2." />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="Jogo">
+        <ListPreference
+            android:key="region"
+            android:title="Região"
+            android:entries="@array/region_names"
+            android:entryValues="@array/region_values"
+            android:defaultValue="auto"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            android:key="no_sprite_limit"
+            android:title="Remover limite de sprites (menos piscadas)"
+            android:defaultValue="false" />
+        <ListPreference
+            android:key="ff_speed"
+            android:title="Velocidade do avanço rápido"
+            android:entries="@array/ff_names"
+            android:entryValues="@array/ff_values"
+            android:defaultValue="3"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            android:key="ff_mode"
+            android:title="Botão de avanço rápido"
+            android:entries="@array/ffmode_names"
+            android:entryValues="@array/ffmode_values"
+            android:defaultValue="toggle"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            android:key="rewind"
+            android:title="Rebobinar (usa mais memória)"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="autosave"
+            android:title="Salvar estado automaticamente ao sair"
+            android:defaultValue="true" />
+    </PreferenceCategory>
+</PreferenceScreen>
