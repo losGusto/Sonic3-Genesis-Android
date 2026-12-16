@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="filter_names">
+        <item>Nítido (pixels quadrados)</item>
+        <item>Suave</item>
+        <item>Scanlines</item>
+        <item>CRT</item>
+    </string-array>
+    <string-array name="filter_values">
+        <item>sharp</item>
+        <item>smooth</item>
+        <item>scan</item>
+        <item>crt</item>
+    </string-array>
+    <string-array name="aspect_names">
+        <item>4:3 (como na TV)</item>
+        <item>Pixel perfeito (proporção original)</item>
+        <item>Escala inteira</item>
+        <item>Esticar</item>
+    </string-array>
+    <string-array name="aspect_values">
+        <item>43</item>
+        <item>pixel</item>
+        <item>integer</item>
+        <item>stretch</item>
+    </string-array>
+    <string-array name="region_names">
+        <item>Automática (pela ROM)</item>
+        <item>EUA (NTSC-U)</item>
+        <item>Europa (PAL)</item>
+        <item>Japão (NTSC-J)</item>
+    </string-array>
+    <string-array name="region_values">
+        <item>auto</item>
+        <item>ntsc-u</item>
+        <item>pal</item>
+        <item>ntsc-j</item>
+    </string-array>
+    <string-array name="ff_names">
+        <item>2x</item>
+        <item>3x</item>
+        <item>4x</item>
+        <item>6x</item>
+    </string-array>
+    <string-array name="ff_values">
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>6</item>
+    </string-array>
+    <string-array name="ffmode_names">
+        <item>Tocar para ligar/desligar</item>
+        <item>Segurar</item>
+    </string-array>
+    <string-array name="ffmode_values">
+        <item>toggle</item>
+        <item>hold</item>
+    </string-array>
+    <string-array name="orient_names">
+        <item>Automática</item>
+        <item>Horizontal</item>
+        <item>Vertical</item>
+    </string-array>
+    <string-array name="orient_values">
+        <item>auto</item>
+        <item>land</item>
+        <item>port</item>
+    </string-array>
+</resources>
