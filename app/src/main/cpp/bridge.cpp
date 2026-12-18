@@ -135,7 +135,13 @@ bool env_cb(unsigned cmd, void *data) {
             auto *v = (retro_variable *)data;
             std::lock_guard<std::mutex> lk(g_var_mx);
             auto it = g_vars.find(v->key);
-            if (it == g_vars.end()) return false;
+            if (it == g_vars.end()) {
+                // IMPORTANTE: limpar o valor. O nucleo reaproveita a mesma struct e le
+                // v->value mesmo quando respondemos false; com valor velho ("auto")
+                // ele fazia atoi("auto") = 0 e zerava o volume do FM/PSG (jogo mudo).
+                v->value = nullptr;
+                return false;
+            }
             v->value = it->second.c_str();
             return true;
         }
@@ -151,6 +157,9 @@ bool env_cb(unsigned cmd, void *data) {
         case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
             return true;
         case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+            return true;
+        case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+            *(int *)data = 3;  // bit 0 = video, bit 1 = audio
             return true;
         default:
             return false;
