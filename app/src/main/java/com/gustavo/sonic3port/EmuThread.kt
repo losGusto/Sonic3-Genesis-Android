@@ -24,12 +24,20 @@ class EmuThread(
     @Volatile var volume = 1f
     @Volatile var muted = false
     @Volatile private var quit = false
+    @Volatile var fpsReal = 0f
+    private var fpsCount = 0
+    private var fpsStart = System.nanoTime()
 
     private val q = ConcurrentLinkedQueue<Runnable>()
     private var track: AudioTrack? = null
     private var lastSram: ByteArray? = null
     private var fps = 60.0
     private var ready = false
+    private var rate = 44100
+    private var samplesRead = 0L
+    private var lastWrite = 0
+    private var badWrites = 0
+    private var audioBroken = false
     private val thumbBuf: ByteBuffer = ByteBuffer.allocateDirect(1024 * 512 * 4).order(ByteOrder.nativeOrder())
 
     private val saveDir = File(ctx.filesDir, "saves").also { it.mkdirs() }
@@ -48,6 +56,14 @@ class EmuThread(
     fun applyOptions() {
         Native.setOption("genesis_plus_gx_region_detect", Prefs.str("region", "auto"))
         Native.setOption("genesis_plus_gx_no_sprite_limit", if (Prefs.bool("no_sprite_limit", false)) "enabled" else "disabled")
+        Native.setOption("genesis_plus_gx_blargg_ntsc_filter", Prefs.str("ntsc", "disabled"))
+        Native.setOption("genesis_plus_gx_overscan", Prefs.str("overscan", "disabled"))
+        Native.setOption("genesis_plus_gx_sound_output", Prefs.str("sound_output", "stereo"))
+        Native.setOption("genesis_plus_gx_audio_filter", Prefs.str("audio_filter", "disabled"))
+        Native.setOption("genesis_plus_gx_lowpass_range", Prefs.int("lowpass", 60).toString())
+        Native.setOption("genesis_plus_gx_ym2612", Prefs.str("ym2612", "mame (ym2612)"))
+        Native.setOption("genesis_plus_gx_fm_preamp", Prefs.int("fm_preamp", 100).toString())
+        Native.setOption("genesis_plus_gx_psg_preamp", Prefs.int("psg_preamp", 150).toString())
     }
 
     /** Pega a ultima imagem como Bitmap (chamar na thread do emulador). */
@@ -121,8 +137,31 @@ class EmuThread(
             )
             .setBufferSizeInBytes(size)
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
+        val t = track
+        if (t == null || t.state != AudioTrack.STATE_INITIALIZED) {
+            track = null
+        } else {
+            t.setVolume(1f)
+        }
+    }
+
+    /** Texto de diagnostico do som (para o menu do jogo). */
+    fun audioReport(): String {
+        val t = track
+        val st = when (t?.playState) {
+            AudioTrack.PLAYSTATE_PLAYING -> "tocando"
+            AudioTrack.PLAYSTATE_PAUSED -> "pausado"
+            AudioTrack.PLAYSTATE_STOPPED -> "parado"
+            else -> "sem saída de áudio"
+        }
+        return "Saída de áudio: $st\n" +
+            "Taxa: $rate Hz\n" +
+            "Amostras geradas pelo núcleo: $samplesRead\n" +
+            "Última escrita no áudio: $lastWrite\n" +
+            "Mudo: ${if (muted) "sim" else "não"}   Volume: ${(volume * 100).toInt()}%\n" +
+            (if (audioBroken) "A saída de áudio falhou; o jogo roda sem som.\n" else "") +
+            "\nSe o número de amostras não sobe, o núcleo não está gerando som. Se sobe e mesmo assim não toca, confira o volume de mídia do celular."
     }
 
     private fun setup(): Boolean {
@@ -145,10 +184,8 @@ class EmuThread(
         }
         val av = Native.avInfo()
         fps = av[0]
-        initAudio(av[1].toInt())
-        val dev = if (Prefs.bool("six_button", false)) 0x101 else 1  // 3 botoes / 6 botoes
-        Native.setControllerDevice(0, dev)
-        Native.setControllerDevice(1, dev)
+        rate = av[1].toInt()
+        initAudio(rate)
         val srm = File(saveDir, "${rom.id}.srm")
         if (srm.exists()) {
             try {
@@ -202,23 +239,39 @@ class EmuThread(
                 val didRewind = rewinding && Native.rewind()
                 if (!didRewind) Native.runFrame()
 
-                val audioClock = !didRewind && sp > 0.99f && sp < 1.01f && !muted && track != null
-                if (audioClock) {
+                val t = track
+                val audioClock = !didRewind && sp > 0.99f && sp < 1.01f && !muted && t != null && !audioBroken
+                var paced = false
+                if (audioClock && t != null) {
                     val n = Native.readAudio(buf)
                     if (n > 0) {
+                        samplesRead += n
                         val v = volume
                         if (v < 0.99f) for (i in 0 until n) buf[i] = (buf[i] * v).toInt().toShort()
-                        track?.write(buf, 0, n)  // bloqueia: o relogio do audio dita o ritmo
+                        if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
+                        val w = t.write(buf, 0, n)  // bloqueia: o relogio do audio dita o ritmo
+                        lastWrite = w
+                        if (w <= 0) { if (++badWrites > 30) audioBroken = true } else { badWrites = 0; paced = true }
                     }
                     next = System.nanoTime()
                 } else {
                     Native.clearAudio()
+                }
+                if (!paced) {
+                    // sem audio para ditar o ritmo: segura o relogio pelo tempo
                     val factor = if (didRewind) 1.0 else sp.toDouble()
                     next += (1_000_000_000.0 / fps / factor).toLong()
                     val now = System.nanoTime()
                     if (next > now) sleepNs(next - now) else if (now - next > 100_000_000L) next = now
                 }
                 if (++frames % 600 == 0) saveSram()
+                fpsCount++
+                val tNow = System.nanoTime()
+                if (tNow - fpsStart >= 1_000_000_000L) {
+                    fpsReal = fpsCount * 1e9f / (tNow - fpsStart)
+                    fpsCount = 0
+                    fpsStart = tNow
+                }
             }
         } finally {
             try {

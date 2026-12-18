@@ -97,9 +97,8 @@ object PadMapping {
 
     fun showRemap(ctx: Context) {
         val order = listOf(
-            "A" to Btn.A, "B" to Btn.B, "C" to Btn.C,
-            "X" to Btn.X, "Y" to Btn.Y, "Z" to Btn.Z,
-            "START" to Btn.START, "MODE" to Btn.MODE
+            "PULAR (A)" to Btn.A, "PULAR (B)" to Btn.B, "PULAR (C)" to Btn.C,
+            "START" to Btn.START
         )
         val m = HashMap<Int, Int>(map)
         fun ask(i: Int) {

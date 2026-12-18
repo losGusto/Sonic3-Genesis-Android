@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.InputDevice
@@ -59,6 +61,19 @@ class GameActivity : AppCompatActivity() {
     private var editing = false
     private var returnToMenu = false
     private var cheats = mutableListOf<Cheat>()
+    private lateinit var fpsView: TextView
+    private val handler = Handler(Looper.getMainLooper())
+    private val fpsTick = object : Runnable {
+        override fun run() {
+            if (Prefs.bool("show_fps", false)) {
+                fpsView.visibility = View.VISIBLE
+                fpsView.text = "${emu.fpsReal.toInt()} FPS"
+                handler.postDelayed(this, 500)
+            } else {
+                fpsView.visibility = View.GONE
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,12 +98,30 @@ class GameActivity : AppCompatActivity() {
         editBar = buildEditBar()
         editBar.visibility = View.GONE
         root.addView(editBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(16) })
+        fpsView = TextView(this)
+        fpsView.setTextColor(0xFFFFC400.toInt())
+        fpsView.textSize = 13f
+        fpsView.setBackgroundColor(0x88000000.toInt())
+        fpsView.setPadding(dp(6), dp(2), dp(6), dp(2))
+        fpsView.visibility = View.GONE
+        root.addView(fpsView, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            leftMargin = dp(8)
+            topMargin = dp(8)
+        })
         setContentView(root)
+
+        // tocar na tela mostra os botoes de novo (quando escondidos pelo controle fisico)
+        gl.setOnTouchListener { _, ev ->
+            if (ev.action == MotionEvent.ACTION_DOWN && overlay.visibility != View.VISIBLE) overlay.visibility = View.VISIBLE
+            false
+        }
 
         overlay.onMask = { m -> touchMask = m; pushInput() }
         overlay.onMenu = { showMenu() }
         overlay.onFast = { on -> ffTouch = on; updateSpeed() }
         overlay.onRewind = { on -> rewTouch = on; emu.rewinding = rewTouch || rewPad }
+        overlay.onQuickSave = { quickSave() }
+        overlay.onQuickLoad = { quickLoad() }
 
         cheats = CheatsStore.load(rom.id)
         emu = EmuThread(this, rom, intent.getBooleanExtra("resume", false)) { msg ->
@@ -112,6 +145,8 @@ class GameActivity : AppCompatActivity() {
         goImmersive()
         gl.onResume()
         applySettings()
+        handler.removeCallbacks(fpsTick)
+        handler.post(fpsTick)
         if (returnToMenu) {
             returnToMenu = false
             showMenu()
@@ -125,6 +160,7 @@ class GameActivity : AppCompatActivity() {
         if (!inited) return
         emu.paused = true
         emu.flushSaves()
+        handler.removeCallbacks(fpsTick)
         touchMask = 0
         padKeys.fill(0)
         padAxes.fill(0)
@@ -170,9 +206,8 @@ class GameActivity : AppCompatActivity() {
 
     private fun applySettings() {
         applyOrientation()
-        gl.renderer.filter = Prefs.str("filter", "smooth")
-        gl.renderer.aspect = Prefs.str("aspect", "43")
-        gl.renderer.scan = Prefs.int("scan_strength", 50) / 100f
+        gl.renderer.loadFromPrefs()
+        if (!Prefs.bool("hide_with_pad", false)) overlay.visibility = View.VISIBLE
         emu.volume = Prefs.int("volume", 100) / 100f
         emu.muted = Prefs.bool("mute", false)
         overlay.reloadPrefs()
@@ -200,6 +235,13 @@ class GameActivity : AppCompatActivity() {
     private fun pushInput() {
         Native.setInput(0, toLibretro(touchMask or padKeys[0] or padAxes[0]))
         Native.setInput(1, toLibretro(padKeys[1] or padAxes[1]))
+    }
+
+    private fun hideOverlayForPad() {
+        if (Prefs.bool("hide_with_pad", false) && overlay.visibility == View.VISIBLE && !editing) {
+            overlay.releaseAll()
+            overlay.visibility = View.GONE
+        }
     }
 
     private fun playerFor(deviceId: Int): Int {
@@ -233,6 +275,7 @@ class GameActivity : AppCompatActivity() {
             }
         }
         val btn = PadMapping.map[code] ?: return super.dispatchKeyEvent(e)
+        if ((e.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) hideOverlayForPad()
         if (e.repeatCount > 0) return true
         val p = playerFor(e.deviceId)
         if (down) padKeys[p] = padKeys[p] or btn
@@ -298,7 +341,9 @@ class GameActivity : AppCompatActivity() {
             "Continuar",
             "Salvar estado",
             "Carregar estado",
+            "Salvar rápido / Carregar rápido",
             "Velocidade do jogo (${speedLabel()})",
+            "Predefinições de imagem",
             "Filtro de imagem",
             "Proporção da tela",
             "Trapaças (cheats)",
@@ -306,30 +351,57 @@ class GameActivity : AppCompatActivity() {
             "Editar controles",
             "Reiniciar jogo",
             "Configurações",
+            "Informações de som",
             "Sair do jogo"
         )
         showList(rom.title, items) { which ->
             when (which) {
                 1 -> showSlots(true)
                 2 -> showSlots(false)
-                3 -> showSpeedPicker()
-                4 -> showPref("Filtro de imagem", "filter", R.array.filter_names, R.array.filter_values)
-                5 -> showPref("Proporção da tela", "aspect", R.array.aspect_names, R.array.aspect_values)
-                6 -> showCheats()
-                7 -> takeScreenshot()
-                8 -> startEdit()
-                9 -> {
+                3 -> showList("Rápido", arrayOf("Salvar rápido", "Carregar rápido")) { i -> if (i == 0) quickSave() else quickLoad() }
+                4 -> showSpeedPicker()
+                5 -> ScreenPresets.showPicker(this) { applySettings() }
+                6 -> showPref("Filtro de imagem", "filter", R.array.filter_names, R.array.filter_values)
+                7 -> showPref("Proporção da tela", "aspect", R.array.aspect_names, R.array.aspect_values)
+                8 -> showCheats()
+                9 -> takeScreenshot()
+                10 -> startEdit()
+                11 -> {
                     emu.post { Native.reset() }
                     toast("Jogo reiniciado")
                 }
-                10 -> {
+                12 -> {
                     returnToMenu = true
                     startActivity(Intent(this, SettingsActivity::class.java))
                 }
-                11 -> finish()
+                13 -> showAudioInfo()
+                14 -> finish()
                 else -> {}
             }
         }
+    }
+
+    private fun quickSave() {
+        emu.saveTo(emu.stateFile(0)) { ok -> runOnUiThread { toast(if (ok) "Salvo (rápido)" else "Falha ao salvar") } }
+    }
+
+    private fun quickLoad() {
+        val f = emu.stateFile(0)
+        if (!f.exists()) {
+            toast("Ainda não há save rápido")
+            return
+        }
+        emu.loadFrom(f) { ok -> runOnUiThread { toast(if (ok) "Carregado (rápido)" else "Falha ao carregar") } }
+    }
+
+    private fun showAudioInfo() {
+        track(
+            AlertDialog.Builder(this)
+                .setTitle("Informações de som")
+                .setMessage(emu.audioReport())
+                .setPositiveButton("OK", null)
+                .create()
+        ).show()
     }
 
     private fun showSpeedPicker() {
@@ -350,11 +422,11 @@ class GameActivity : AppCompatActivity() {
         }
     }
 
-    private fun slotFile(p: Int): File = if (p < 8) emu.stateFile(p + 1) else emu.autoFile()
+    private fun slotFile(p: Int): File = if (p < 8) emu.stateFile(p + 1) else if (p == 8) emu.stateFile(0) else emu.autoFile()
 
     private fun showSlots(save: Boolean) {
         val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
-        val count = if (save) 8 else 9
+        val count = if (save) 8 else 10
         val adapter = object : BaseAdapter() {
             override fun getCount() = count
             override fun getItem(position: Int): Any = position
@@ -376,7 +448,7 @@ class GameActivity : AppCompatActivity() {
                 tv.setPadding(dp(14), 0, 0, 0)
                 tv.textSize = 16f
                 tv.setTextColor(Color.WHITE)
-                val name = if (position < 8) "Slot ${position + 1}" else "Automático (ao sair)"
+                val name = if (position < 8) "Slot ${position + 1}" else if (position == 8) "Rápido" else "Automático (ao sair)"
                 tv.text = name + "\n" + (if (f.exists()) fmt.format(Date(f.lastModified())) else "vazio")
                 row.addView(img)
                 row.addView(tv)

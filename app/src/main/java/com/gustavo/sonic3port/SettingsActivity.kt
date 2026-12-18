@@ -30,9 +30,16 @@ class SettingsFragment : PreferenceFragmentCompat() {
             PadMapping.showRemap(requireContext())
             true
         }
+        findPreference<Preference>("preset")?.setOnPreferenceClickListener {
+            ScreenPresets.showPicker(requireContext()) {
+                requireContext().toast("Predefinição aplicada")
+                requireActivity().recreate()
+            }
+            true
+        }
         findPreference<Preference>("reset_layout")?.setOnPreferenceClickListener {
-            Prefs.remove("layout_land")
-            Prefs.remove("layout_port")
+            Prefs.remove("layout_land2")
+            Prefs.remove("layout_port2")
             requireContext().toast("Botões restaurados")
             true
         }
