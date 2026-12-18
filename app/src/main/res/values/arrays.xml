@@ -3,14 +3,62 @@
     <string-array name="filter_names">
         <item>Nítido (pixels quadrados)</item>
         <item>Suave</item>
+        <item>Pixel nítido suave (sem serrilhado)</item>
         <item>Scanlines</item>
         <item>CRT</item>
+        <item>LCD (grade de pixels)</item>
+        <item>Fliperama (Trinitron)</item>
     </string-array>
     <string-array name="filter_values">
         <item>sharp</item>
         <item>smooth</item>
+        <item>sbilinear</item>
         <item>scan</item>
         <item>crt</item>
+        <item>lcd</item>
+        <item>trinitron</item>
+    </string-array>
+    <string-array name="tint_names">
+        <item>Normal</item>
+        <item>Preto e branco</item>
+        <item>Sépia</item>
+        <item>Game Boy (verde)</item>
+        <item>Invertido</item>
+        <item>Noturno (azulado)</item>
+    </string-array>
+    <string-array name="tint_values">
+        <item>none</item>
+        <item>bw</item>
+        <item>sepia</item>
+        <item>gameboy</item>
+        <item>invert</item>
+        <item>night</item>
+    </string-array>
+    <string-array name="ntsc_names">
+        <item>Desligado</item>
+        <item>Composite (cores borradas de TV antiga)</item>
+        <item>S-Video</item>
+        <item>RGB</item>
+        <item>Monocromático</item>
+    </string-array>
+    <string-array name="ntsc_values">
+        <item>disabled</item>
+        <item>composite</item>
+        <item>svideo</item>
+        <item>rgb</item>
+        <item>monochrome</item>
+    </string-array>
+    <string-array name="overscan_names">
+        <item>Escondidas (padrão)</item>
+        <item>Mostrar em cima e embaixo</item>
+        <item>Mostrar dos lados</item>
+        <item>Mostrar tudo</item>
+    </string-array>
+    <string-array name="overscan_values">
+        <item>disabled</item>
+        <item>top/bottom</item>
+        <item>left/right</item>
+        <item>full</item>
     </string-array>
     <string-array name="aspect_names">
         <item>4:3 (como na TV)</item>
@@ -65,5 +113,43 @@
         <item>auto</item>
         <item>land</item>
         <item>port</item>
+    </string-array>
+    <string-array name="dpadmode_names">
+        <item>Fixo</item>
+        <item>Flutuante (aparece onde você toca)</item>
+    </string-array>
+    <string-array name="dpadmode_values">
+        <item>fixed</item>
+        <item>floating</item>
+    </string-array>
+    <string-array name="sound_names">
+        <item>Estéreo</item>
+        <item>Mono</item>
+    </string-array>
+    <string-array name="sound_values">
+        <item>stereo</item>
+        <item>mono</item>
+    </string-array>
+    <string-array name="audfilter_names">
+        <item>Desligado</item>
+        <item>Passa-baixa (som de Mega Drive modelo 1)</item>
+    </string-array>
+    <string-array name="audfilter_values">
+        <item>disabled</item>
+        <item>low-pass</item>
+    </string-array>
+    <string-array name="ym_names">
+        <item>MAME YM2612 (padrão)</item>
+        <item>MAME ASIC YM3438</item>
+        <item>MAME YM3438 melhorado</item>
+        <item>Nuked YM2612 (mais fiel)</item>
+        <item>Nuked YM3438</item>
+    </string-array>
+    <string-array name="ym_values">
+        <item>mame (ym2612)</item>
+        <item>mame (asic ym3438)</item>
+        <item>mame (enhanced ym3438)</item>
+        <item>nuked (ym2612)</item>
+        <item>nuked (ym3438)</item>
     </string-array>
 </resources>
