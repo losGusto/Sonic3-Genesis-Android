@@ -51,7 +51,7 @@ class GameActivity : AppCompatActivity() {
     private val padAxes = IntArray(2)
     private val padDevices = ArrayList<Int>()
 
-    private var baseSpeed = 1f
+    private var baseSpeed = Prefs.str("base_speed", "1").toFloatOrNull() ?: 1f
     private var ffTouch = false
     private var ffPad = false
     private var rewTouch = false
@@ -193,6 +193,11 @@ class GameActivity : AppCompatActivity() {
     }
 
     private fun goImmersive() {
+        run {
+            val lp0 = window.attributes
+            lp0.preferredRefreshRate = if (Prefs.bool("lock60", true)) 60f else 0f
+            window.attributes = lp0
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val c = WindowInsetsControllerCompat(window, window.decorView)
         c.hide(WindowInsetsCompat.Type.systemBars())
@@ -333,7 +338,7 @@ class GameActivity : AppCompatActivity() {
         track(AlertDialog.Builder(this).setTitle(title).setItems(items) { _, which -> onPick(which) }.create()).show()
     }
 
-    private fun speedLabel(): String = if (baseSpeed == 1f) "1x" else "${baseSpeed}x"
+    private fun speedLabel(): String = if (baseSpeed == 1f) "1x" else "${(baseSpeed * 100).toInt() / 100f}x"
 
     private fun showMenu() {
         if (openDialogs > 0 || editing) return
@@ -405,10 +410,11 @@ class GameActivity : AppCompatActivity() {
     }
 
     private fun showSpeedPicker() {
-        val labels = arrayOf("0.5x (câmera lenta)", "0.75x", "1x (normal)", "1.5x", "2x", "3x", "4x")
-        val values = floatArrayOf(0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f)
+        val labels = arrayOf("0.5x (câmera lenta)", "0.75x", "1x (normal, 60 FPS)", "1.25x (75 FPS)", "1.5x (90 FPS)", "1.67x (100 FPS)", "2x (120 FPS)", "3x", "4x")
+        val values = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.667f, 2f, 3f, 4f)
         showList("Velocidade do jogo", labels) { i ->
             baseSpeed = values[i]
+            Prefs.put("base_speed", values[i].toString())
             updateSpeed()
         }
     }

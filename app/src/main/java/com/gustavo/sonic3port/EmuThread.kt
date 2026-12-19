@@ -9,6 +9,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.locks.LockSupport
+import kotlin.math.abs
 
 /** Thread unica que roda o nucleo, o audio e os save states. Tudo que toca o nucleo acontece aqui. */
 class EmuThread(
@@ -38,6 +40,12 @@ class EmuThread(
     private var lastWrite = 0
     private var badWrites = 0
     private var audioBroken = false
+    private var audioOn = false
+    private var written = 0L
+    private var headBase = 0L
+    private var bufFrames = 0
+    private var targetFrames = 0
+    private val resampled = ShortArray(16384)
     private val thumbBuf: ByteBuffer = ByteBuffer.allocateDirect(1024 * 512 * 4).order(ByteOrder.nativeOrder())
 
     private val saveDir = File(ctx.filesDir, "saves").also { it.mkdirs() }
@@ -120,7 +128,7 @@ class EmuThread(
 
     private fun initAudio(rate: Int) {
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
-        val size = maxOf(min * 2, rate / 10 * 4)
+        val size = maxOf(min * 2, rate)  // 250 ms (rate frames * 4 bytes / 4)
         track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -143,6 +151,58 @@ class EmuThread(
             track = null
         } else {
             t.setVolume(1f)
+            bufFrames = size / 4
+            targetFrames = minOf(rate * 90 / 1000, bufFrames / 2)
+        }
+    }
+
+    private fun head(t: AudioTrack): Long = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+
+    /** Esvazia o audio e enche com um pouco de silencio, para comecar com folga (sem estalos). */
+    private fun primeAudio(t: AudioTrack) {
+        try {
+            t.pause()
+            t.flush()
+            headBase = head(t)
+            written = 0
+            val z = ShortArray(targetFrames * 2)
+            t.write(z, 0, z.size)
+            written += targetFrames
+            t.play()
+            audioOn = true
+        } catch (e: IllegalStateException) {
+            audioBroken = true
+        }
+    }
+
+    /** Muda a velocidade do som (tom acompanha, como num turbo) para 0.5x a 2x. */
+    private fun resample(src: ShortArray, nShorts: Int, speed: Float): Int {
+        val inFrames = nShorts / 2
+        if (inFrames < 2) return 0
+        val outFrames = minOf((inFrames / speed).toInt(), resampled.size / 2)
+        for (i in 0 until outFrames) {
+            val pos = i * speed
+            val i0 = minOf(pos.toInt(), inFrames - 1)
+            val i1 = minOf(i0 + 1, inFrames - 1)
+            val fr = pos - i0
+            val l0 = src[2 * i0].toInt()
+            val r0 = src[2 * i0 + 1].toInt()
+            resampled[2 * i] = (l0 + (src[2 * i1] - l0) * fr).toInt().toShort()
+            resampled[2 * i + 1] = (r0 + (src[2 * i1 + 1] - r0) * fr).toInt().toShort()
+        }
+        return outFrames * 2
+    }
+
+    /** Espera ate o instante t com precisao: dorme quase tudo e gira so no final. */
+    private fun waitUntil(t: Long) {
+        var rem = t - System.nanoTime()
+        if (rem > 2_000_000L) {
+            LockSupport.parkNanos(rem - 1_200_000L)
+            rem = t - System.nanoTime()
+        }
+        while (rem > 0) {
+            Thread.yield()
+            rem = t - System.nanoTime()
         }
     }
 
@@ -207,6 +267,9 @@ class EmuThread(
 
     override fun run() {
         try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
+        } catch (_: Throwable) { }
+        try {
             if (!setup()) return
         } catch (t: Throwable) {
             onError("Erro ao iniciar o emulador: ${t.message}")
@@ -221,8 +284,8 @@ class EmuThread(
                 while (true) { (q.poll() ?: break).run() }
                 if (paused) {
                     if (!wasPaused) {
-                        track?.pause()
-                        track?.flush()
+                        try { track?.pause(); track?.flush() } catch (_: IllegalStateException) { }
+                        audioOn = false
                         wasPaused = true
                     }
                     sleepNs(15_000_000L)
@@ -231,7 +294,6 @@ class EmuThread(
                 }
                 if (wasPaused) {
                     Native.clearAudio()
-                    track?.play()
                     wasPaused = false
                     next = System.nanoTime()
                 }
@@ -239,31 +301,51 @@ class EmuThread(
                 val didRewind = rewinding && Native.rewind()
                 if (!didRewind) Native.runFrame()
 
+                // ---- audio: so escreve; o ritmo e dado pelo relogio, ajustado pelo nivel do buffer ----
                 val t = track
-                val audioClock = !didRewind && sp > 0.99f && sp < 1.01f && !muted && t != null && !audioBroken
-                var paced = false
-                if (audioClock && t != null) {
-                    val n = Native.readAudio(buf)
-                    if (n > 0) {
-                        samplesRead += n
-                        val v = volume
-                        if (v < 0.99f) for (i in 0 until n) buf[i] = (buf[i] * v).toInt().toShort()
-                        if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
-                        val w = t.write(buf, 0, n)  // bloqueia: o relogio do audio dita o ritmo
-                        lastWrite = w
-                        if (w <= 0) { if (++badWrites > 30) audioBroken = true } else { badWrites = 0; paced = true }
+                val wantAudio = !didRewind && !muted && t != null && !audioBroken && sp >= 0.5f && sp <= 2.0f
+                var buffered = -1L
+                if (wantAudio && t != null) {
+                    if (!audioOn) primeAudio(t)
+                    if (audioOn && !audioBroken) {
+                        val n = Native.readAudio(buf)
+                        if (n > 0) {
+                            samplesRead += n
+                            var out = buf
+                            var outN = n
+                            if (abs(sp - 1f) > 0.01f) {
+                                outN = resample(buf, n, sp)
+                                out = resampled
+                            }
+                            val v = volume
+                            if (v < 0.99f) for (i in 0 until outN) out[i] = (out[i] * v).toInt().toShort()
+                            if (outN > 0) {
+                                val w = t.write(out, 0, outN)
+                                lastWrite = w
+                                if (w > 0) { written += w / 2; badWrites = 0 }
+                                else if (++badWrites > 30) audioBroken = true
+                            }
+                        }
+                        buffered = (written - (head(t) - headBase)).coerceIn(0L, bufFrames.toLong())
                     }
-                    next = System.nanoTime()
                 } else {
+                    if (audioOn) {
+                        try { t?.pause(); t?.flush() } catch (_: IllegalStateException) { }
+                        audioOn = false
+                    }
                     Native.clearAudio()
                 }
-                if (!paced) {
-                    // sem audio para ditar o ritmo: segura o relogio pelo tempo
-                    val factor = if (didRewind) 1.0 else sp.toDouble()
-                    next += (1_000_000_000.0 / fps / factor).toLong()
-                    val now = System.nanoTime()
-                    if (next > now) sleepNs(next - now) else if (now - next > 100_000_000L) next = now
+
+                // ---- ritmo: relogio preciso; o nivel do buffer de audio acelera/freia ate 2% ----
+                var frameNs = 1_000_000_000.0 / fps / (if (didRewind) 1.0 else sp.toDouble())
+                if (buffered >= 0 && targetFrames > 0) {
+                    val err = (buffered - targetFrames).toDouble() / targetFrames
+                    frameNs *= 1.0 + (err * 0.03).coerceIn(-0.02, 0.02)
                 }
+                next += frameNs.toLong()
+                val now = System.nanoTime()
+                if (next > now) waitUntil(next) else if (now - next > 100_000_000L) next = now
+
                 if (++frames % 600 == 0) saveSram()
                 fpsCount++
                 val tNow = System.nanoTime()

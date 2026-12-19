@@ -3,7 +3,10 @@ package com.gustavo.sonic3port
 import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.os.Build
 import android.util.Log
+import android.view.Surface
+import android.view.SurfaceHolder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
@@ -19,6 +22,16 @@ class GLView(ctx: Context) : GLSurfaceView(ctx) {
         preserveEGLContextOnPause = true
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        super.surfaceCreated(holder)
+        // o jogo roda a ~60 quadros por segundo: pede ao sistema uma tela em 60 Hz (ou multiplo) para nao dar "soluco"
+        if (Build.VERSION.SDK_INT >= 30 && Prefs.bool("lock60", true)) {
+            try {
+                holder.surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            } catch (_: Throwable) { }
+        }
     }
 }
 
