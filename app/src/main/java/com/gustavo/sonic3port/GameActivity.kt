@@ -2,10 +2,12 @@ package com.gustavo.sonic3port
 
 import android.content.ContentValues
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -25,6 +27,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -335,55 +338,105 @@ class GameActivity : AppCompatActivity() {
     }
 
     private fun showList(title: String, items: Array<String>, onPick: (Int) -> Unit) {
-        track(AlertDialog.Builder(this).setTitle(title).setItems(items) { _, which -> onPick(which) }.create()).show()
+        track(UiKit.listDialog(this, title, items, onPick)).show()
     }
 
     private fun speedLabel(): String = if (baseSpeed == 1f) "1x" else "${(baseSpeed * 100).toInt() / 100f}x"
 
+    private class Tile(val icon: String, val label: String, val danger: Boolean = false, val action: () -> Unit)
+
+    private fun tileView(t: Tile, onClick: () -> Unit): View {
+        val v = LinearLayout(this)
+        v.orientation = LinearLayout.VERTICAL
+        v.gravity = Gravity.CENTER
+        v.setPadding(dp(6), dp(10), dp(6), dp(10))
+        val bg = if (t.danger) UiKit.rounded(this, 0xFF4A1B2A.toInt(), 16f, 0xFF8A2E48.toInt(), 1f)
+        else UiKit.rounded(this, UiKit.TILE, 16f, UiKit.STROKE, 1f)
+        v.background = UiKit.ripple(bg)
+        val ic = TextView(this)
+        ic.text = t.icon
+        ic.textSize = 26f
+        ic.gravity = Gravity.CENTER
+        val tx = TextView(this)
+        tx.text = t.label
+        tx.textSize = 12.5f
+        tx.setTextColor(Color.WHITE)
+        tx.gravity = Gravity.CENTER
+        tx.maxLines = 2
+        tx.setPadding(0, dp(4), 0, 0)
+        v.addView(ic)
+        v.addView(tx)
+        v.isClickable = true
+        v.setOnClickListener { onClick() }
+        return v
+    }
+
     private fun showMenu() {
         if (openDialogs > 0 || editing) return
-        val items = arrayOf(
-            "Continuar",
-            "Salvar estado",
-            "Carregar estado",
-            "Salvar rápido / Carregar rápido",
-            "Velocidade do jogo (${speedLabel()})",
-            "Predefinições de imagem",
-            "Filtro de imagem",
-            "Proporção da tela",
-            "Trapaças (cheats)",
-            "Tirar captura de tela",
-            "Editar controles",
-            "Reiniciar jogo",
-            "Configurações",
-            "Informações de som",
-            "Sair do jogo"
+        val tiles = listOf(
+            Tile("▶", "Continuar") { },
+            Tile("💾", "Salvar estado") { showSlots(true) },
+            Tile("📂", "Carregar estado") { showSlots(false) },
+            Tile("⚡", "Salvar / carregar rápido") {
+                showList("Rápido", arrayOf("Salvar rápido", "Carregar rápido")) { i -> if (i == 0) quickSave() else quickLoad() }
+            },
+            Tile("⏩", "Velocidade (${speedLabel()})") { showSpeedPicker() },
+            Tile("🎨", "Predefinições de imagem") { ScreenPresets.showPicker(this) { applySettings() } },
+            Tile("🖥", "Filtro de imagem") { showPref("Filtro de imagem", "filter", R.array.filter_names, R.array.filter_values) },
+            Tile("📐", "Proporção da tela") { showPref("Proporção da tela", "aspect", R.array.aspect_names, R.array.aspect_values) },
+            Tile("🎮", "Editar controles") { startEdit() },
+            Tile("🕹", "Trapaças") { showCheats() },
+            Tile("📷", "Captura de tela") { takeScreenshot() },
+            Tile("🔄", "Reiniciar") {
+                emu.post { Native.reset() }
+                toast("Jogo reiniciado")
+            },
+            Tile("🔊", "Informações de som") { showAudioInfo() },
+            Tile("⚙", "Configurações") {
+                returnToMenu = true
+                startActivity(Intent(this, SettingsActivity::class.java))
+            },
+            Tile("⏏", "Sair do jogo", true) { finish() }
         )
-        showList(rom.title, items) { which ->
-            when (which) {
-                1 -> showSlots(true)
-                2 -> showSlots(false)
-                3 -> showList("Rápido", arrayOf("Salvar rápido", "Carregar rápido")) { i -> if (i == 0) quickSave() else quickLoad() }
-                4 -> showSpeedPicker()
-                5 -> ScreenPresets.showPicker(this) { applySettings() }
-                6 -> showPref("Filtro de imagem", "filter", R.array.filter_names, R.array.filter_values)
-                7 -> showPref("Proporção da tela", "aspect", R.array.aspect_names, R.array.aspect_values)
-                8 -> showCheats()
-                9 -> takeScreenshot()
-                10 -> startEdit()
-                11 -> {
-                    emu.post { Native.reset() }
-                    toast("Jogo reiniciado")
-                }
-                12 -> {
-                    returnToMenu = true
-                    startActivity(Intent(this, SettingsActivity::class.java))
-                }
-                13 -> showAudioInfo()
-                14 -> finish()
-                else -> {}
+        val cols = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 3 else 2
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(14), dp(14), dp(14), dp(8))
+        val title = TextView(this)
+        title.text = rom.title
+        title.textSize = 17f
+        title.typeface = Typeface.DEFAULT_BOLD
+        title.setTextColor(UiKit.GOLD)
+        title.maxLines = 2
+        box.addView(title)
+        val sub = TextView(this)
+        sub.text = "Jogo pausado"
+        sub.textSize = 12f
+        sub.setTextColor(UiKit.MUTED)
+        sub.setPadding(0, dp(2), 0, dp(10))
+        box.addView(sub)
+        lateinit var dlg: AlertDialog
+        var i = 0
+        while (i < tiles.size) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            for (c in 0 until cols) {
+                val t = tiles.getOrNull(i + c)
+                val v: View = if (t != null) tileView(t) {
+                    t.action()
+                    dlg.dismiss()
+                } else View(this)
+                val lp = LinearLayout.LayoutParams(0, dp(92), 1f)
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+                row.addView(v, lp)
             }
+            box.addView(row)
+            i += cols
         }
+        val sv = ScrollView(this)
+        sv.addView(box)
+        dlg = AlertDialog.Builder(this).setView(sv).create()
+        track(dlg).show()
     }
 
     private fun quickSave() {
@@ -580,20 +633,20 @@ class GameActivity : AppCompatActivity() {
     private fun buildEditBar(): LinearLayout {
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
-        bar.setBackgroundColor(0xCC0A1330.toInt())
-        bar.setPadding(dp(8), dp(4), dp(8), dp(4))
-        fun btn(label: String, onClick: () -> Unit): Button {
-            val b = Button(this)
-            b.text = label
-            b.isAllCaps = false
-            b.setOnClickListener { onClick() }
-            bar.addView(b)
-            return b
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.background = UiKit.rounded(this, 0xEE0F1A40.toInt(), 30f, UiKit.STROKE, 1f)
+        bar.setPadding(dp(10), dp(8), dp(10), dp(8))
+        fun btn(label: String, primary: Boolean, onClick: () -> Unit) {
+            val t = UiKit.pill(this, label, primary)
+            t.setOnClickListener { onClick() }
+            val lp = LinearLayout.LayoutParams(-2, -2)
+            lp.setMargins(dp(4), 0, dp(4), 0)
+            bar.addView(t, lp)
         }
-        btn("−") { overlay.resizeSelected(-0.1f) }
-        btn("+") { overlay.resizeSelected(0.1f) }
-        btn("Restaurar") { overlay.resetLayout() }
-        btn("Concluído") { finishEdit(true) }
+        btn("−", false) { overlay.resizeSelected(-0.1f) }
+        btn("+", false) { overlay.resizeSelected(0.1f) }
+        btn("Restaurar", false) { overlay.resetLayout() }
+        btn("Concluído", true) { finishEdit(true) }
         return bar
     }
 

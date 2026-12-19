@@ -1,7 +1,6 @@
 package com.gustavo.sonic3port
 
 import android.content.Context
-import androidx.appcompat.app.AlertDialog
 
 /** Predefinicoes de imagem: cada uma muda varias configuracoes de uma vez. */
 object ScreenPresets {
@@ -43,13 +42,9 @@ object ScreenPresets {
     }
 
     fun showPicker(ctx: Context, onDone: () -> Unit) {
-        AlertDialog.Builder(ctx)
-            .setTitle("Predefinições de imagem")
-            .setItems(presets.map { it.first }.toTypedArray()) { _, which ->
-                apply(which)
-                onDone()
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        UiKit.listDialog(ctx, "Predefinições de imagem", presets.map { it.first }.toTypedArray()) { which ->
+            apply(which)
+            onDone()
+        }.show()
     }
 }

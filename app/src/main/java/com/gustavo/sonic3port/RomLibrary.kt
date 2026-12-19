@@ -116,6 +116,13 @@ object RomLibrary {
         }
     }
 
+    /** Apaga as outras ROMs importadas (os saves ficam, para o caso de voce escolher a mesma de novo). */
+    fun keepOnly(ctx: Context, id: String) {
+        (dir(ctx).listFiles() ?: emptyArray()).forEach { f ->
+            if (!f.name.startsWith(id)) f.delete()
+        }
+    }
+
     fun remove(ctx: Context, e: RomEntry) {
         val id = e.id
         e.file.delete()
