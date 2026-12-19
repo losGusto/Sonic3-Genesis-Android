@@ -1,9 +1,24 @@
-name: Compilar APK
+name: Compilar APK e publicar release
 
+# So roda quando voce clica em "Run workflow" (aba Actions). Enviar arquivos NAO dispara nada.
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      versao:
+        description: 'Versão (ex.: v1.2). Deixe VAZIO para atualizar sempre a mesma release "ultima-versao" (nao acumula releases).'
+        required: false
+        default: ''
+      publicar:
+        description: 'Publicar o APK em Releases?'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -34,8 +49,30 @@ jobs:
       - name: Compilar (release)
         run: gradle :app:assembleRelease --no-daemon
 
-      - name: Guardar APK
+      - name: Guardar APK como artefato
         uses: actions/upload-artifact@v4
         with:
           name: Sonic3Port-release
           path: app/build/outputs/apk/release/*.apk
+
+      - name: Publicar em Releases
+        if: ${{ inputs.publicar }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ inputs.versao }}
+        run: |
+          set -e
+          cp app/build/outputs/apk/release/app-release.apk Sonic3Port.apk
+          if [ -z "$VERSAO" ]; then
+            TAG="ultima-versao"
+            NOME="Sonic 3 Port (última versão)"
+          else
+            TAG="$VERSAO"
+            NOME="Sonic 3 Port $VERSAO"
+          fi
+          # apaga a release antiga com a mesma tag, para nunca duplicar
+          gh release delete "$TAG" --cleanup-tag --yes || true
+          gh release create "$TAG" Sonic3Port.apk \
+            --title "$NOME" \
+            --notes "APK compilado em $(date -u +'%d/%m/%Y %H:%M') UTC. Instale por cima da versão anterior, sem desinstalar." \
+            --target "$GITHUB_SHA"
