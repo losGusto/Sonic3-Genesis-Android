@@ -9,7 +9,7 @@
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">#050A1C</item>
     </style>
-    <style name="SettingsTheme" parent="Theme.AppCompat">
+    <style name="SettingsTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="colorPrimary">@color/card</item>
         <item name="colorPrimaryDark">@color/bg</item>
         <item name="colorAccent">@color/gold</item>
@@ -31,9 +31,15 @@
         <item name="colorAccent">@color/gold</item>
         <item name="android:textColorPrimary">#FFFFFF</item>
         <item name="android:textColorSecondary">#B8C4E6</item>
+        <item name="android:windowTitleStyle">@style/DialogTitleStyle</item>
         <item name="buttonBarPositiveButtonStyle">@style/DialogButton</item>
         <item name="buttonBarNegativeButtonStyle">@style/DialogButtonMuted</item>
         <item name="buttonBarNeutralButtonStyle">@style/DialogButtonMuted</item>
+    </style>
+    <style name="DialogTitleStyle">
+        <item name="android:textColor">@color/gold</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">20sp</item>
     </style>
     <style name="DialogButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
         <item name="android:textColor">@color/gold</item>
