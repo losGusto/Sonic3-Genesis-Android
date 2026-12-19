@@ -104,7 +104,7 @@ class GameActivity : AppCompatActivity() {
         fpsView = TextView(this)
         fpsView.setTextColor(0xFFFFC400.toInt())
         fpsView.textSize = 13f
-        fpsView.setBackgroundColor(0x88000000.toInt())
+        fpsView.background = UiKit.rounded(this, 0xAA0A1330.toInt(), 10f, UiKit.STROKE, 1f)
         fpsView.setPadding(dp(6), dp(2), dp(6), dp(2))
         fpsView.visibility = View.GONE
         root.addView(fpsView, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
@@ -492,26 +492,39 @@ class GameActivity : AppCompatActivity() {
             override fun getItemId(position: Int): Long = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
                 val ctx = this@GameActivity
-                val row = LinearLayout(ctx)
-                row.orientation = LinearLayout.HORIZONTAL
-                row.gravity = Gravity.CENTER_VERTICAL
-                row.setPadding(dp(12), dp(8), dp(12), dp(8))
+                val outer = FrameLayout(ctx)
+                outer.setPadding(dp(12), dp(5), dp(12), dp(5))
+                val card = LinearLayout(ctx)
+                card.orientation = LinearLayout.HORIZONTAL
+                card.gravity = Gravity.CENTER_VERTICAL
+                card.setPadding(dp(10), dp(10), dp(14), dp(10))
+                card.background = UiKit.rounded(ctx, UiKit.TILE, 16f, UiKit.STROKE, 1f)
                 val f = slotFile(position)
                 val img = ImageView(ctx)
                 img.layoutParams = LinearLayout.LayoutParams(dp(96), dp(72))
-                img.scaleType = ImageView.ScaleType.FIT_CENTER
-                img.setBackgroundColor(Color.BLACK)
+                img.scaleType = ImageView.ScaleType.CENTER_CROP
+                img.background = UiKit.rounded(ctx, Color.BLACK, 10f)
+                img.clipToOutline = true
                 val png = File(f.path + ".png")
                 if (png.exists()) BitmapFactory.decodeFile(png.path)?.let { img.setImageBitmap(it) }
-                val tv = TextView(ctx)
-                tv.setPadding(dp(14), 0, 0, 0)
-                tv.textSize = 16f
-                tv.setTextColor(Color.WHITE)
-                val name = if (position < 8) "Slot ${position + 1}" else if (position == 8) "Rápido" else "Automático (ao sair)"
-                tv.text = name + "\n" + (if (f.exists()) fmt.format(Date(f.lastModified())) else "vazio")
-                row.addView(img)
-                row.addView(tv)
-                return row
+                val box = LinearLayout(ctx)
+                box.orientation = LinearLayout.VERTICAL
+                box.setPadding(dp(14), 0, 0, 0)
+                val name = TextView(ctx)
+                name.text = if (position < 8) "Slot ${position + 1}" else if (position == 8) "Rápido" else "Automático (ao sair)"
+                name.textSize = 16f
+                name.typeface = Typeface.DEFAULT_BOLD
+                name.setTextColor(Color.WHITE)
+                val date = TextView(ctx)
+                date.text = if (f.exists()) fmt.format(Date(f.lastModified())) else "vazio"
+                date.textSize = 13f
+                date.setTextColor(if (f.exists()) UiKit.GOLD else UiKit.MUTED)
+                box.addView(name)
+                box.addView(date)
+                card.addView(img)
+                card.addView(box)
+                outer.addView(card, FrameLayout.LayoutParams(-1, -2))
+                return outer
             }
         }
         track(

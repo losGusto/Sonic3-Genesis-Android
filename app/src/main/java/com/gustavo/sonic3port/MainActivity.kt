@@ -46,6 +46,40 @@ class HeroDecor(ctx: Context) : View(ctx) {
     }
 }
 
+/** Marca do app: anel dourado com setas para cima (mesmo desenho do icone). */
+class LogoView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = android.graphics.Path()
+
+    override fun onDraw(c: Canvas) {
+        val s = min(width, height).toFloat()
+        val cx = width / 2f
+        val cy = height / 2f
+        p.style = Paint.Style.FILL
+        p.shader = null
+        p.color = 0xFF13204A.toInt()
+        c.drawCircle(cx, cy, s * 0.5f, p)
+        p.color = 0xFFFFC400.toInt()
+        c.drawCircle(cx, cy, s * 0.42f, p)
+        p.color = 0xFFFF9A00.toInt()
+        c.drawCircle(cx, cy, s * 0.34f, p)
+        p.color = 0xFFFFC400.toInt()
+        c.drawCircle(cx, cy - s * 0.04f, s * 0.29f, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.07f
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeJoin = Paint.Join.ROUND
+        p.color = 0xFF1B2352.toInt()
+        for (off in floatArrayOf(0.05f, 0.22f)) {
+            path.reset()
+            path.moveTo(cx - s * 0.17f, cy + s * off)
+            path.lineTo(cx, cy + s * (off - 0.17f))
+            path.lineTo(cx + s * 0.17f, cy + s * off)
+            c.drawPath(path, p)
+        }
+    }
+}
+
 class MainActivity : AppCompatActivity() {
 
     private lateinit var cardTitle: TextView
@@ -111,10 +145,19 @@ class MainActivity : AppCompatActivity() {
         col.setPadding(0, dp(48), 0, dp(28))
         scroll.addView(col, FrameLayout.LayoutParams(colW, -1, Gravity.CENTER_HORIZONTAL))
 
-        col.addView(label("MEGA DRIVE  •  GENESIS", 12f, UiKit.MUTED, true, 0.2f))
-        val title = label("SONIC 3 PORT", 36f, UiKit.GOLD, true, 0.04f)
-        title.setPadding(0, dp(4), 0, 0)
-        col.addView(title)
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.addView(LogoView(this), LinearLayout.LayoutParams(dp(64), dp(64)))
+        val headText = LinearLayout(this)
+        headText.orientation = LinearLayout.VERTICAL
+        headText.setPadding(dp(16), 0, 0, 0)
+        headText.addView(label("MEGA DRIVE  •  GENESIS", 11f, UiKit.MUTED, true, 0.2f))
+        val title = label("SONIC 3 PORT", 30f, UiKit.GOLD, true, 0.04f)
+        title.setPadding(0, dp(2), 0, 0)
+        headText.addView(title)
+        head.addView(headText, LinearLayout.LayoutParams(-2, -2))
+        col.addView(head, LinearLayout.LayoutParams(-1, -2))
 
         col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
 
