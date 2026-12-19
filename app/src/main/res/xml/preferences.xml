@@ -25,6 +25,11 @@
             android:defaultValue="auto"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreferenceCompat
+            android:key="lock60"
+            android:title="Travar a tela em 60 Hz (mais suave)"
+            android:summary="Evita soluços de imagem em celulares de 90/120 Hz."
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
             android:key="show_fps"
             android:title="Mostrar FPS na tela"
             android:defaultValue="false" />
@@ -262,6 +267,13 @@
             android:entryValues="@array/region_values"
             android:defaultValue="auto"
             app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            android:key="base_speed"
+            android:title="Velocidade padrão do jogo"
+            android:summary="1x é a velocidade real do console (60 FPS). Acima disso o jogo fica mais rápido, não mais fluido."
+            android:entries="@array/speed_names"
+            android:entryValues="@array/speed_values"
+            android:defaultValue="1" />
         <ListPreference
             android:key="ff_speed"
             android:title="Velocidade do avanço rápido"
