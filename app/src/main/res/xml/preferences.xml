@@ -200,7 +200,7 @@
         <SeekBarPreference
             android:key="ctl_opacity"
             android:title="Opacidade dos botões"
-            android:defaultValue="60"
+            android:defaultValue="70"
             android:max="100"
             app:min="10"
             app:showSeekBarValue="true" />
