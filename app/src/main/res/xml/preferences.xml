@@ -10,13 +10,6 @@
             android:entryValues="@array/filter_values"
             android:defaultValue="smooth"
             app:useSimpleSummaryProvider="true" />
-        <SeekBarPreference
-            android:key="scan_strength"
-            android:title="Força das scanlines (filtros Scanlines/CRT)"
-            android:defaultValue="50"
-            android:max="100"
-            app:min="0"
-            app:showSeekBarValue="true" />
         <ListPreference
             android:key="aspect"
             android:title="Proporção da tela"
@@ -31,6 +24,115 @@
             android:entryValues="@array/orient_values"
             android:defaultValue="auto"
             app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            android:key="show_fps"
+            android:title="Mostrar FPS na tela"
+            android:defaultValue="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="Efeitos de tela">
+        <Preference
+            android:key="preset"
+            android:title="Predefinições de imagem"
+            android:summary="TV de tubo, fliperama, LCD, Game Boy, VHS, preto e branco e mais. Ajusta vários efeitos de uma vez." />
+        <SeekBarPreference
+            android:key="scan_strength"
+            android:title="Força das scanlines"
+            android:defaultValue="50"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="curve"
+            android:title="Curvatura da tela (tubo)"
+            android:defaultValue="0"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="vignette"
+            android:title="Escurecer as bordas (vinheta)"
+            android:defaultValue="0"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="glow"
+            android:title="Brilho nas luzes (glow)"
+            android:defaultValue="0"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="rgbshift"
+            android:title="Desalinhamento de cor (RGB)"
+            android:defaultValue="0"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="noise"
+            android:title="Chuvisco (ruído de TV/VHS)"
+            android:defaultValue="0"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="ghost"
+            android:title="Rastro de movimento (fantasma)"
+            android:defaultValue="0"
+            android:max="100"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="bright"
+            android:title="Brilho"
+            android:defaultValue="100"
+            android:max="150"
+            app:min="50"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="contrast"
+            android:title="Contraste"
+            android:defaultValue="100"
+            android:max="150"
+            app:min="50"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="sat"
+            android:title="Saturação das cores"
+            android:defaultValue="100"
+            android:max="200"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <ListPreference
+            android:key="tint"
+            android:title="Cor da imagem"
+            android:entries="@array/tint_names"
+            android:entryValues="@array/tint_values"
+            android:defaultValue="none"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="Imagem do núcleo (emulador)">
+        <ListPreference
+            android:key="ntsc"
+            android:title="Filtro de TV NTSC"
+            android:entries="@array/ntsc_names"
+            android:entryValues="@array/ntsc_values"
+            android:defaultValue="disabled"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            android:key="overscan"
+            android:title="Bordas da imagem (overscan)"
+            android:entries="@array/overscan_names"
+            android:entryValues="@array/overscan_values"
+            android:defaultValue="disabled"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            android:key="no_sprite_limit"
+            android:title="Remover limite de sprites (menos piscadas)"
+            android:defaultValue="false" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Áudio">
@@ -45,6 +147,48 @@
             android:key="mute"
             android:title="Mudo"
             android:defaultValue="false" />
+        <ListPreference
+            android:key="sound_output"
+            android:title="Saída de som"
+            android:entries="@array/sound_names"
+            android:entryValues="@array/sound_values"
+            android:defaultValue="stereo"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            android:key="ym2612"
+            android:title="Chip de som FM"
+            android:entries="@array/ym_names"
+            android:entryValues="@array/ym_values"
+            android:defaultValue="mame (ym2612)"
+            app:useSimpleSummaryProvider="true" />
+        <SeekBarPreference
+            android:key="fm_preamp"
+            android:title="Volume da música (FM)"
+            android:defaultValue="100"
+            android:max="300"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:key="psg_preamp"
+            android:title="Volume dos efeitos (PSG)"
+            android:defaultValue="150"
+            android:max="300"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <ListPreference
+            android:key="audio_filter"
+            android:title="Filtro de áudio"
+            android:entries="@array/audfilter_names"
+            android:entryValues="@array/audfilter_values"
+            android:defaultValue="disabled"
+            app:useSimpleSummaryProvider="true" />
+        <SeekBarPreference
+            android:key="lowpass"
+            android:title="Alcance do passa-baixa"
+            android:defaultValue="60"
+            android:max="95"
+            app:min="5"
+            app:showSeekBarValue="true" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Controles na tela">
@@ -66,17 +210,36 @@
             android:key="haptic"
             android:title="Vibrar ao tocar"
             android:defaultValue="true" />
+        <ListPreference
+            android:key="dpad_mode"
+            android:title="Tipo de direcional"
+            android:entries="@array/dpadmode_names"
+            android:entryValues="@array/dpadmode_values"
+            android:defaultValue="fixed"
+            app:useSimpleSummaryProvider="true" />
+        <SeekBarPreference
+            android:key="dpad_dead"
+            android:title="Zona morta do direcional (%)"
+            android:defaultValue="18"
+            android:max="40"
+            app:min="5"
+            app:showSeekBarValue="true" />
         <SwitchPreferenceCompat
             android:key="dpad8"
             android:title="Diagonais no direcional"
             android:defaultValue="true" />
         <SwitchPreferenceCompat
-            android:key="show_xyz"
-            android:title="Mostrar botões X, Y e Z (controle de 6 botões)"
+            android:key="lefty"
+            android:title="Modo canhoto (inverte os lados)"
             android:defaultValue="false" />
         <SwitchPreferenceCompat
-            android:key="six_button"
-            android:title="Usar controle de 6 botões no jogo"
+            android:key="show_quick"
+            android:title="Mostrar botões de salvar/carregar rápido"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="hide_with_pad"
+            android:title="Esconder botões ao usar controle físico"
+            android:summary="Tocar na tela mostra os botões de novo."
             android:defaultValue="false" />
         <Preference
             android:key="reset_layout"
@@ -88,7 +251,7 @@
         <Preference
             android:key="remap"
             android:title="Mapear botões do controle"
-            android:summary="Escolha qual botão do controle faz cada botão do Mega Drive. O 1º controle é o jogador 1 e o 2º é o jogador 2." />
+            android:summary="Escolha qual botão do controle faz o pulo e o Start. O 1º controle é o jogador 1 e o 2º é o jogador 2." />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Jogo">
@@ -99,10 +262,6 @@
             android:entryValues="@array/region_values"
             android:defaultValue="auto"
             app:useSimpleSummaryProvider="true" />
-        <SwitchPreferenceCompat
-            android:key="no_sprite_limit"
-            android:title="Remover limite de sprites (menos piscadas)"
-            android:defaultValue="false" />
         <ListPreference
             android:key="ff_speed"
             android:title="Velocidade do avanço rápido"
