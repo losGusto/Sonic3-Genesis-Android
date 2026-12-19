@@ -152,4 +152,22 @@
         <item>nuked (ym2612)</item>
         <item>nuked (ym3438)</item>
     </string-array>
+    <string-array name="speed_names">
+        <item>0.5x (câmera lenta)</item>
+        <item>0.75x</item>
+        <item>1x (normal, 60 FPS)</item>
+        <item>1.25x (75 FPS)</item>
+        <item>1.5x (90 FPS)</item>
+        <item>1.67x (100 FPS)</item>
+        <item>2x (120 FPS)</item>
+    </string-array>
+    <string-array name="speed_values">
+        <item>0.5</item>
+        <item>0.75</item>
+        <item>1</item>
+        <item>1.25</item>
+        <item>1.5</item>
+        <item>1.667</item>
+        <item>2</item>
+    </string-array>
 </resources>
