@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string>
 #include <map>
+#include <deque>
 #include <vector>
 #include <mutex>
 #include <atomic>
@@ -66,37 +67,112 @@ std::vector<uint8_t> g_romdata;
 std::string g_rompath;
 bool g_game_loaded = false;
 
-// ---- rebobinar ----
-std::vector<std::vector<uint8_t>> g_rew;
-int g_rew_head = 0, g_rew_count = 0, g_rew_cap = 0, g_rew_tick = 0;
+// ---- rebobinar: historico em "deltas" (XOR entre estados vizinhos + RLE) ----
+// S_0 ... S_n sao os estados guardados (de 3 em 3 quadros). Guardamos S_n inteiro e os deltas
+// D_k = S_k xor S_(k-1). Como XOR e simetrico, o mesmo delta serve para ir para tras e para frente.
 const int g_rew_interval = 3;
+const size_t g_rew_budget = 96u << 20;          // ate 96 MB de historico
+std::deque<std::vector<uint8_t>> g_rew_deltas;  // D_1 .. D_n  (D_k = g_rew_deltas[k-1])
+size_t g_rew_bytes = 0;
+std::vector<uint8_t> g_rew_last;                // S_n (o mais novo)
+std::vector<uint8_t> g_rew_cur;                 // estado do cursor (modo rebobinar)
+std::vector<uint8_t> g_rew_tmp;
+int g_rew_tick = 0, g_rew_cursor = 0;
+bool g_rew_on = false, g_rew_active = false;
 size_t g_state_size = 0;
-bool g_rew_on = false;
 
-void rew_alloc() {
-    g_rew.clear();
-    g_rew_head = g_rew_count = g_rew_tick = 0;
-    g_state_size = p_serialize_size ? p_serialize_size() : 0;
-    if (g_state_size == 0) { g_rew_cap = 0; return; }
-    size_t cap = std::min<size_t>(120, (64u << 20) / g_state_size);
-    g_rew_cap = (int)cap;
-    g_rew.assign(g_rew_cap, std::vector<uint8_t>());
+void put_varint(std::vector<uint8_t> &o, uint32_t v) {
+    while (v >= 0x80) { o.push_back((uint8_t)(v | 0x80)); v >>= 7; }
+    o.push_back((uint8_t)v);
 }
-void rew_push() {
-    if (g_rew_cap == 0) return;
-    auto &v = g_rew[g_rew_head];
-    v.resize(g_state_size);
-    if (p_serialize(v.data(), g_state_size)) {
-        g_rew_head = (g_rew_head + 1) % g_rew_cap;
-        if (g_rew_count < g_rew_cap) g_rew_count++;
+bool get_varint(const uint8_t *d, size_t n, size_t &p, uint32_t &v) {
+    v = 0;
+    int sh = 0;
+    while (p < n) {
+        uint8_t b = d[p++];
+        v |= (uint32_t)(b & 0x7F) << sh;
+        if (!(b & 0x80)) return true;
+        sh += 7;
+        if (sh > 28) return false;
+    }
+    return false;
+}
+
+// formato: repete [varint zeros][varint n][n bytes de (a xor b)]
+void delta_encode(const uint8_t *a, const uint8_t *b, size_t n, std::vector<uint8_t> &out) {
+    out.clear();
+    size_t i = 0;
+    while (i < n) {
+        size_t z = i;
+        while (z + 8 <= n) {
+            uint64_t x, y;
+            memcpy(&x, a + z, 8);
+            memcpy(&y, b + z, 8);
+            if (x != y) break;
+            z += 8;
+        }
+        while (z < n && a[z] == b[z]) z++;
+        size_t l = z;
+        while (l < n) {
+            if (a[l] != b[l]) { l++; continue; }
+            size_t e = l;
+            while (e < n && e < l + 8 && a[e] == b[e]) e++;
+            if (e - l >= 8 || e == n) break;
+            l = e;
+        }
+        put_varint(out, (uint32_t)(z - i));
+        put_varint(out, (uint32_t)(l - z));
+        for (size_t k = z; k < l; k++) out.push_back(a[k] ^ b[k]);
+        i = l;
     }
 }
-bool rew_pop() {
-    if (g_rew_cap == 0 || g_rew_count == 0) return false;
-    g_rew_head = (g_rew_head + g_rew_cap - 1) % g_rew_cap;
-    g_rew_count--;
-    auto &v = g_rew[g_rew_head];
-    return p_unserialize(v.data(), v.size());
+
+void delta_apply(uint8_t *cur, size_t n, const std::vector<uint8_t> &d) {
+    size_t p = 0, i = 0;
+    while (p < d.size()) {
+        uint32_t zr, lr;
+        if (!get_varint(d.data(), d.size(), p, zr)) return;
+        if (!get_varint(d.data(), d.size(), p, lr)) return;
+        i += zr;
+        if (i + lr > n || p + lr > d.size()) return;
+        for (uint32_t k = 0; k < lr; k++) cur[i + k] ^= d[p + k];
+        i += lr;
+        p += lr;
+    }
+}
+
+void rew_clear() {
+    g_rew_deltas.clear();
+    g_rew_bytes = 0;
+    g_rew_last.clear();
+    g_rew_tick = 0;
+    g_rew_cursor = 0;
+    g_rew_active = false;
+}
+void rew_alloc() {
+    rew_clear();
+    g_state_size = p_serialize_size ? p_serialize_size() : 0;
+}
+void rew_push() {
+    if (g_state_size == 0 || !p_serialize) return;
+    g_rew_tmp.resize(g_state_size);
+    if (!p_serialize(g_rew_tmp.data(), g_state_size)) return;
+    if (g_rew_last.size() != g_state_size) {
+        g_rew_last = g_rew_tmp;
+        g_rew_deltas.clear();
+        g_rew_bytes = 0;
+        return;
+    }
+    std::vector<uint8_t> d;
+    delta_encode(g_rew_last.data(), g_rew_tmp.data(), g_state_size, d);
+    d.shrink_to_fit();
+    g_rew_bytes += d.size();
+    g_rew_deltas.push_back(std::move(d));
+    g_rew_last.swap(g_rew_tmp);
+    while (g_rew_bytes > g_rew_budget && !g_rew_deltas.empty()) {
+        g_rew_bytes -= g_rew_deltas.front().size();
+        g_rew_deltas.pop_front();
+    }
 }
 
 // ---- callbacks ----
@@ -320,7 +396,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_gustavo_sonic3port_Native_avInfo(JNIEnv 
 }
 
 JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_runFrame(JNIEnv *, jclass) {
-    if (!g_game_loaded) return;
+    if (!g_game_loaded || g_rew_active) return;
     if (g_rew_on && ++g_rew_tick >= g_rew_interval) {
         g_rew_tick = 0;
         rew_push();
@@ -328,16 +404,49 @@ JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_runFrame(JNIEnv *, jcl
     p_run();
 }
 
-JNIEXPORT jboolean JNICALL Java_com_gustavo_sonic3port_Native_rewind(JNIEnv *, jclass) {
-    if (!g_game_loaded || !rew_pop()) return JNI_FALSE;
-    p_run();
-    return JNI_TRUE;
-}
-
 JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_setRewind(JNIEnv *, jclass, jboolean on) {
     g_rew_on = on;
-    g_rew_count = 0;
-    g_rew_head = 0;
+    rew_clear();
+}
+
+// Entra no modo rebobinar. Devolve quantos passos para tras existem (ou -1 se nao ha nada).
+JNIEXPORT jint JNICALL Java_com_gustavo_sonic3port_Native_rewindBegin(JNIEnv *, jclass) {
+    if (!g_game_loaded || !g_rew_on || g_rew_last.empty()) return -1;
+    rew_push();  // o "agora" vira o ponto mais novo da linha do tempo
+    if (g_rew_deltas.empty()) return -1;
+    g_rew_cur = g_rew_last;
+    g_rew_cursor = (int)g_rew_deltas.size();
+    g_rew_active = true;
+    return g_rew_cursor;
+}
+
+// Vai para o ponto idx (0 = mais antigo ... n = agora), mostra a imagem e devolve o ponto real.
+JNIEXPORT jint JNICALL Java_com_gustavo_sonic3port_Native_rewindSeek(JNIEnv *, jclass, jint idx) {
+    if (!g_rew_active) return -1;
+    int n = (int)g_rew_deltas.size();
+    if (idx < 0) idx = 0;
+    if (idx > n) idx = n;
+    bool moved = false;
+    while (g_rew_cursor > idx) { delta_apply(g_rew_cur.data(), g_state_size, g_rew_deltas[g_rew_cursor - 1]); g_rew_cursor--; moved = true; }
+    while (g_rew_cursor < idx) { delta_apply(g_rew_cur.data(), g_state_size, g_rew_deltas[g_rew_cursor]); g_rew_cursor++; moved = true; }
+    if (moved || true) {
+        p_unserialize(g_rew_cur.data(), g_state_size);
+        p_run();  // so para desenhar a imagem desse ponto
+    }
+    return g_rew_cursor;
+}
+
+// Sai do modo rebobinar continuando a jogar a partir do ponto atual (o "futuro" e descartado).
+JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_rewindEnd(JNIEnv *, jclass) {
+    if (!g_rew_active) return;
+    p_unserialize(g_rew_cur.data(), g_state_size);
+    while ((int)g_rew_deltas.size() > g_rew_cursor) {
+        g_rew_bytes -= g_rew_deltas.back().size();
+        g_rew_deltas.pop_back();
+    }
+    g_rew_last = g_rew_cur;
+    g_rew_active = false;
+    g_rew_tick = 0;
 }
 
 JNIEXPORT jint JNICALL Java_com_gustavo_sonic3port_Native_getFrame(JNIEnv *env, jclass, jobject buf, jboolean peek) {
@@ -438,8 +547,7 @@ JNIEXPORT void JNICALL Java_com_gustavo_sonic3port_Native_shutdown(JNIEnv *, jcl
     if (g_game_loaded && p_unload_game) p_unload_game();
     g_game_loaded = false;
     if (p_deinit) p_deinit();
-    g_rew.clear();
-    g_rew_cap = 0;
+    rew_clear();
     {
         std::lock_guard<std::mutex> lk(g_frame_mx);
         g_fw = g_fh = 0;
