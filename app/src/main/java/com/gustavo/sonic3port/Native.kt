@@ -6,12 +6,20 @@ import java.nio.ByteBuffer
 object Native {
     init { System.loadLibrary("sonicbridge") }
 
+    /** A cada quantos quadros o rebobinar guarda um ponto (igual ao do bridge.cpp). */
+    const val REW_INTERVAL = 3
+
     @JvmStatic external fun loadCore(corePath: String, systemDir: String, saveDir: String): Boolean
     @JvmStatic external fun loadGame(romPath: String): Boolean
     @JvmStatic external fun avInfo(): DoubleArray
     @JvmStatic external fun runFrame()
-    @JvmStatic external fun rewind(): Boolean
     @JvmStatic external fun setRewind(enabled: Boolean)
+    /** Entra no modo rebobinar; devolve quantos pontos existem (ou -1 se nao ha nada). */
+    @JvmStatic external fun rewindBegin(): Int
+    /** Vai para o ponto idx (0 = mais antigo, n = agora), desenha a imagem e devolve o ponto real. */
+    @JvmStatic external fun rewindSeek(index: Int): Int
+    /** Sai do modo rebobinar e segue jogando a partir do ponto atual. */
+    @JvmStatic external fun rewindEnd()
     @JvmStatic external fun getFrame(buf: ByteBuffer, peek: Boolean): Int
     @JvmStatic external fun readAudio(out: ShortArray): Int
     @JvmStatic external fun clearAudio()

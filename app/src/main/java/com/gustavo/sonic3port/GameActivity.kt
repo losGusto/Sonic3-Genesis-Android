@@ -2,6 +2,7 @@ package com.gustavo.sonic3port
 
 import android.content.ContentValues
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -28,6 +29,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -57,8 +59,28 @@ class GameActivity : AppCompatActivity() {
     private var baseSpeed = Prefs.str("base_speed", "1").toFloatOrNull() ?: 1f
     private var ffTouch = false
     private var ffPad = false
-    private var rewTouch = false
-    private var rewPad = false
+    private var macroMask = 0
+    private var rewTrigDown = false
+
+    // linha do tempo (rebobinar)
+    private var rewindOpen = false
+    private var rwTracking = false
+    private var rwSpeedIdx = 1
+    private val rwSpeeds = floatArrayOf(0.25f, 0.5f, 1f, 2f)
+    private lateinit var rwPanel: LinearLayout
+    private lateinit var rwSeek: SeekBar
+    private lateinit var rwLabel: TextView
+    private lateinit var rwBtnBack: TextView
+    private lateinit var rwBtnPause: TextView
+    private lateinit var rwBtnFwd: TextView
+    private lateinit var rwBtnSpeed: TextView
+    private val rwTick = object : Runnable {
+        override fun run() {
+            if (!rewindOpen) return
+            updateRewindUi()
+            handler.postDelayed(this, 80)
+        }
+    }
 
     private var openDialogs = 0
     private var editing = false
@@ -101,6 +123,10 @@ class GameActivity : AppCompatActivity() {
         editBar = buildEditBar()
         editBar.visibility = View.GONE
         root.addView(editBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(16) })
+        rwPanel = buildRewindPanel()
+        rwPanel.visibility = View.GONE
+        val panelW = minOf(resources.displayMetrics.widthPixels - dp(24), dp(560))
+        root.addView(rwPanel, FrameLayout.LayoutParams(panelW, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(14) })
         fpsView = TextView(this)
         fpsView.setTextColor(0xFFFFC400.toInt())
         fpsView.textSize = 13f
@@ -122,7 +148,8 @@ class GameActivity : AppCompatActivity() {
         overlay.onMask = { m -> touchMask = m; pushInput() }
         overlay.onMenu = { showMenu() }
         overlay.onFast = { on -> ffTouch = on; updateSpeed() }
-        overlay.onRewind = { on -> rewTouch = on; emu.rewinding = rewTouch || rewPad }
+        overlay.onRewind = { on -> if (on) openRewind() }
+        overlay.onSuper = { superMove() }
         overlay.onQuickSave = { quickSave() }
         overlay.onQuickLoad = { quickLoad() }
 
@@ -135,7 +162,7 @@ class GameActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (editing) finishEdit(false) else showMenu()
+                if (rewindOpen) finishRewind() else if (editing) finishEdit(false) else showMenu()
             }
         })
     }
@@ -167,8 +194,8 @@ class GameActivity : AppCompatActivity() {
         touchMask = 0
         padKeys.fill(0)
         padAxes.fill(0)
-        ffTouch = false; ffPad = false; rewTouch = false; rewPad = false
-        emu.rewinding = false
+        ffTouch = false; ffPad = false
+        macroMask = 0
         overlay.releaseAll()
         pushInput()
         gl.onPause()
@@ -241,7 +268,7 @@ class GameActivity : AppCompatActivity() {
     // ---------- entrada ----------
 
     private fun pushInput() {
-        Native.setInput(0, toLibretro(touchMask or padKeys[0] or padAxes[0]))
+        Native.setInput(0, toLibretro(touchMask or macroMask or padKeys[0] or padAxes[0]))
         Native.setInput(1, toLibretro(padKeys[1] or padAxes[1]))
     }
 
@@ -266,14 +293,25 @@ class GameActivity : AppCompatActivity() {
         val code = e.keyCode
         if (code == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
         val down = e.action == KeyEvent.ACTION_DOWN
+        if (rewindOpen) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { setRwDir(if (down) -1 else 0); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { setRwDir(if (down) 1 else 0); return true }
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X,
+                KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_BUTTON_L2 -> {
+                    if (down && e.repeatCount == 0) finishRewind()
+                    return true
+                }
+            }
+        }
         when (code) {
             KeyEvent.KEYCODE_BUTTON_MODE -> {
                 if (down && e.repeatCount == 0) showMenu()
                 return true
             }
             KeyEvent.KEYCODE_BUTTON_L2 -> {
-                rewPad = down
-                emu.rewinding = rewTouch || rewPad
+                if (down && e.repeatCount == 0) openRewind()
                 return true
             }
             KeyEvent.KEYCODE_BUTTON_R2 -> {
@@ -308,8 +346,8 @@ class GameActivity : AppCompatActivity() {
             if (p == 0) {
                 val lt = maxOf(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE))
                 val rt = maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS))
-                rewPad = lt > 0.5f
-                emu.rewinding = rewTouch || rewPad
+                if (lt > 0.5f && !rewindOpen && !rewTrigDown) { rewTrigDown = true; openRewind() }
+                if (lt <= 0.5f) rewTrigDown = false
                 val ffNew = rt > 0.5f
                 if (ffNew != ffPad) {
                     ffPad = ffNew
@@ -372,7 +410,7 @@ class GameActivity : AppCompatActivity() {
     }
 
     private fun showMenu() {
-        if (openDialogs > 0 || editing) return
+        if (openDialogs > 0 || editing || rewindOpen) return
         val tiles = listOf(
             Tile("▶", "Continuar") { },
             Tile("💾", "Salvar estado") { showSlots(true) },
@@ -437,6 +475,181 @@ class GameActivity : AppCompatActivity() {
         sv.addView(box)
         dlg = AlertDialog.Builder(this).setView(sv).create()
         track(dlg).show()
+    }
+
+    // ---------- SUPER: aperta o pulo duas vezes, como o jogo pede para virar Super ----------
+
+    private fun superMove() {
+        if (rewindOpen || editing) return
+        // pulo, solta, pulo de novo no ar (transforma se tiver as 7 esmeraldas e 50 aneis)
+        val steps = listOf(0L to Btn.B, 110L to 0, 200L to Btn.B, 330L to 0)
+        for ((t, m) in steps) {
+            handler.postDelayed({
+                macroMask = m
+                pushInput()
+            }, t)
+        }
+    }
+
+    // ---------- Rebobinar: linha do tempo ----------
+
+    private fun styleRwBtn(t: TextView, active: Boolean) {
+        if (active) {
+            t.setTextColor(UiKit.NAVY)
+            t.background = UiKit.ripple(UiKit.goldGradient(this, 22f))
+        } else {
+            t.setTextColor(Color.WHITE)
+            t.background = UiKit.ripple(UiKit.rounded(this, UiKit.TILE, 22f, UiKit.STROKE, 1f))
+        }
+    }
+
+    private fun refreshRwButtons() {
+        val d = emu.rwDir
+        styleRwBtn(rwBtnBack, d < 0)
+        styleRwBtn(rwBtnPause, d == 0)
+        styleRwBtn(rwBtnFwd, d > 0)
+        styleRwBtn(rwBtnSpeed, false)
+        rwBtnSpeed.text = "${rwSpeeds[rwSpeedIdx]}x".replace(".0x", "x")
+    }
+
+    private fun setRwDir(d: Int) {
+        emu.rwDir = d
+        refreshRwButtons()
+    }
+
+    private fun rwStep(delta: Int) {
+        emu.rwDir = 0
+        emu.rwSeekReq = (emu.rwPos + delta).coerceIn(0, emu.rwCount)
+        refreshRwButtons()
+    }
+
+    private fun buildRewindPanel(): LinearLayout {
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.background = UiKit.rounded(this, 0xF2101C45.toInt(), 24f, UiKit.STROKE, 1f)
+        panel.setPadding(dp(16), dp(12), dp(16), dp(14))
+
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        val title = TextView(this)
+        title.text = "⏪  REBOBINAR"
+        title.textSize = 14f
+        title.typeface = Typeface.DEFAULT_BOLD
+        title.setTextColor(UiKit.GOLD)
+        top.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        rwLabel = TextView(this)
+        rwLabel.textSize = 14f
+        rwLabel.setTextColor(Color.WHITE)
+        top.addView(rwLabel, LinearLayout.LayoutParams(-2, -2))
+        panel.addView(top, LinearLayout.LayoutParams(-1, -2))
+
+        rwSeek = SeekBar(this)
+        rwSeek.max = 1
+        rwSeek.progressTintList = ColorStateList.valueOf(UiKit.GOLD)
+        rwSeek.thumbTintList = ColorStateList.valueOf(UiKit.GOLD)
+        rwSeek.progressBackgroundTintList = ColorStateList.valueOf(0x55FFFFFF)
+        rwSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    emu.rwDir = 0
+                    emu.rwSeekReq = progress
+                    refreshRwButtons()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) { rwTracking = true }
+            override fun onStopTrackingTouch(sb: SeekBar?) { rwTracking = false }
+        })
+        val slp = LinearLayout.LayoutParams(-1, -2)
+        slp.topMargin = dp(6)
+        panel.addView(rwSeek, slp)
+
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER
+        fun btn(label: String, onClick: () -> Unit): TextView {
+            val t = UiKit.pill(this, label, false)
+            t.textSize = 18f
+            t.setPadding(dp(6), dp(10), dp(6), dp(10))
+            t.setOnClickListener { onClick() }
+            val lp = LinearLayout.LayoutParams(0, -2, 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            row.addView(t, lp)
+            return t
+        }
+        btn("⏮") { rwStep(-1) }
+        rwBtnBack = btn("◀") { setRwDir(-1) }
+        rwBtnPause = btn("⏸") { setRwDir(0) }
+        rwBtnFwd = btn("▶") { setRwDir(1) }
+        btn("⏭") { rwStep(1) }
+        rwBtnSpeed = btn("0.5x") {
+            rwSpeedIdx = (rwSpeedIdx + 1) % rwSpeeds.size
+            emu.rwSpeed = rwSpeeds[rwSpeedIdx]
+            refreshRwButtons()
+        }
+        rwBtnSpeed.textSize = 14f
+        val rlp = LinearLayout.LayoutParams(-1, -2)
+        rlp.topMargin = dp(8)
+        panel.addView(row, rlp)
+
+        val stop = UiKit.pill(this, "■   PARAR E JOGAR DAQUI", true)
+        stop.textSize = 16f
+        stop.setOnClickListener { finishRewind() }
+        val plp = LinearLayout.LayoutParams(-1, -2)
+        plp.topMargin = dp(10)
+        panel.addView(stop, plp)
+        return panel
+    }
+
+    private fun updateRewindUi() {
+        val n = emu.rwCount
+        val p = emu.rwPos
+        if (rwSeek.max != n) rwSeek.max = maxOf(1, n)
+        if (!rwTracking) rwSeek.progress = p
+        val fps = maxOf(1.0, emu.nominalFps())
+        val back = (n - p) * Native.REW_INTERVAL / fps
+        val total = n * Native.REW_INTERVAL / fps
+        rwLabel.text = if (p >= n) "agora  •  até ${"%.0f".format(total)} s para trás"
+        else "${"%.1f".format(back)} s atrás  •  de ${"%.0f".format(total)} s"
+        val d = emu.rwDir
+        val shown = when {
+            rwBtnBack.currentTextColor == UiKit.NAVY -> -1
+            rwBtnFwd.currentTextColor == UiKit.NAVY -> 1
+            else -> 0
+        }
+        if (d != shown) refreshRwButtons()
+    }
+
+    private fun openRewind() {
+        if (rewindOpen || openDialogs > 0 || editing) return
+        emu.enterRewind { ok ->
+            runOnUiThread {
+                if (!ok) {
+                    toast("Ainda não há o que rebobinar. Jogue um pouco primeiro (ou ligue o Rebobinar nas configurações).")
+                    return@runOnUiThread
+                }
+                rewindOpen = true
+                touchMask = 0
+                macroMask = 0
+                pushInput()
+                overlay.releaseAll()
+                overlay.visibility = View.GONE
+                emu.rwSpeed = rwSpeeds[rwSpeedIdx]
+                rwPanel.visibility = View.VISIBLE
+                refreshRwButtons()
+                handler.removeCallbacks(rwTick)
+                handler.post(rwTick)
+            }
+        }
+    }
+
+    private fun finishRewind() {
+        if (!rewindOpen) return
+        rewindOpen = false
+        emu.exitRewind()
+        rwPanel.visibility = View.GONE
+        overlay.visibility = View.VISIBLE
+        handler.removeCallbacks(rwTick)
     }
 
     private fun quickSave() {

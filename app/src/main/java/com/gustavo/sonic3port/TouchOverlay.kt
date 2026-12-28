@@ -32,6 +32,7 @@ class TouchOverlay(ctx: Context) : View(ctx) {
     var onMenu: (() -> Unit)? = null
     var onFast: ((Boolean) -> Unit)? = null
     var onRewind: ((Boolean) -> Unit)? = null
+    var onSuper: (() -> Unit)? = null
     var onQuickSave: (() -> Unit)? = null
     var onQuickLoad: (() -> Unit)? = null
 
@@ -60,6 +61,7 @@ class TouchOverlay(ctx: Context) : View(ctx) {
     private var floating = false
     private var dead = 0.18f
     private var showQuick = false
+    private var showSuper = true
 
     // direcional flutuante
     private var floatId = -1
@@ -89,13 +91,15 @@ class TouchOverlay(ctx: Context) : View(ctx) {
         El("JUMP", 0.85f, 0.68f),
         El("START", 0.50f, 0.91f),
         El("MENU", 0.50f, 0.07f), El("FF", 0.58f, 0.07f), El("REW", 0.42f, 0.07f),
-        El("QSAVE", 0.28f, 0.07f), El("QLOAD", 0.72f, 0.07f)
+        El("QSAVE", 0.28f, 0.07f), El("QLOAD", 0.72f, 0.07f),
+        El("SUPER", 0.70f, 0.45f)
     ) else listOf(
         El("DPAD", 0.27f, 0.74f),
         El("JUMP", 0.76f, 0.74f),
         El("START", 0.50f, 0.95f),
         El("MENU", 0.88f, 0.04f), El("FF", 0.70f, 0.47f), El("REW", 0.30f, 0.47f),
-        El("QSAVE", 0.16f, 0.04f), El("QLOAD", 0.40f, 0.04f)
+        El("QSAVE", 0.16f, 0.04f), El("QLOAD", 0.40f, 0.04f),
+        El("SUPER", 0.56f, 0.60f)
     )
 
     private fun layoutKey() = if (portrait) "layout_port2" else "layout_land2"
@@ -128,6 +132,7 @@ class TouchOverlay(ctx: Context) : View(ctx) {
         floating = Prefs.str("dpad_mode", "fixed") == "floating"
         dead = Prefs.int("dpad_dead", 18).coerceIn(5, 40) / 100f
         showQuick = Prefs.bool("show_quick", false)
+        showSuper = Prefs.bool("show_super", true)
         if (!floating) floatId = -1
         shaders.clear()
         invalidate()
@@ -178,7 +183,9 @@ class TouchOverlay(ctx: Context) : View(ctx) {
     private fun ey(e: El): Float = e.cy * height
 
     private fun visible(e: El): Boolean =
-        if (e.id == "QSAVE" || e.id == "QLOAD") (showQuick || editMode) else true
+        if (e.id == "QSAVE" || e.id == "QLOAD") (showQuick || editMode)
+        else if (e.id == "SUPER") (showSuper || editMode)
+        else true
 
     private fun isPill(e: El) = e.id == "START" || e.id == "QSAVE" || e.id == "QLOAD"
 
@@ -195,6 +202,7 @@ class TouchOverlay(ctx: Context) : View(ctx) {
             "JUMP" -> 0.12f
             "START" -> 0.10f   // meia largura da pilula
             "QSAVE", "QLOAD" -> 0.095f
+            "SUPER" -> 0.07f
             else -> 0.045f
         }
         return base * unit() * gscale * e.scale
@@ -308,8 +316,8 @@ class TouchOverlay(ctx: Context) : View(ctx) {
             val now = "FF" in pressed
             if (now != ("FF" in pressedIds)) onFast?.invoke(now)
         }
-        val rewNow = "REW" in pressed
-        if (rewNow != ("REW" in pressedIds)) onRewind?.invoke(rewNow)
+        if ("SUPER" in newUtil) onSuper?.invoke()
+        if ("REW" in newUtil) onRewind?.invoke(true)   // toque: abre a linha do tempo
         pressedIds.clear()
         pressedIds.addAll(pressed)
         if (mask != lastMask) {
@@ -590,9 +598,25 @@ class TouchOverlay(ctx: Context) : View(ctx) {
         stroke(0x66FFFFFF, r * 0.06f)
         c.drawCircle(cx, cy, r * 0.97f, paint)
 
-        val col = if (id == "FF" && ffOn) gold else iconColor
+        val col = if ((id == "FF" && ffOn) || id == "SUPER") gold else iconColor
+        if (id == "SUPER") {
+            stroke(0xCCFFC400.toInt(), r * 0.07f)
+            c.drawCircle(cx, cy, r * 0.93f, paint)
+        }
         fill(col)
         when (id) {
+            "SUPER" -> {
+                // raio
+                path.reset()
+                path.moveTo(cx + r * 0.10f, cy - r * 0.50f)
+                path.lineTo(cx - r * 0.26f, cy + r * 0.06f)
+                path.lineTo(cx - r * 0.03f, cy + r * 0.06f)
+                path.lineTo(cx - r * 0.12f, cy + r * 0.52f)
+                path.lineTo(cx + r * 0.28f, cy - r * 0.10f)
+                path.lineTo(cx + r * 0.04f, cy - r * 0.10f)
+                path.close()
+                c.drawPath(path, paint)
+            }
             "MENU" -> {
                 val bw = r * 0.17f
                 rect.set(cx - r * 0.27f, cy - r * 0.36f, cx - r * 0.27f + bw, cy + r * 0.36f); c.drawRoundRect(rect, bw / 2, bw / 2, paint)

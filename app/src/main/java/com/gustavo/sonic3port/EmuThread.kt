@@ -11,6 +11,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.locks.LockSupport
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Thread unica que roda o nucleo, o audio e os save states. Tudo que toca o nucleo acontece aqui. */
 class EmuThread(
@@ -22,7 +23,14 @@ class EmuThread(
 
     @Volatile var paused = true
     @Volatile var speed = 1f
-    @Volatile var rewinding = false
+    // modo rebobinar (linha do tempo)
+    @Volatile var rwMode = false
+    @Volatile var rwDir = 0            // -1 voltando, 0 parado, 1 avancando
+    @Volatile var rwSpeed = 0.5f       // velocidade da reproducao no modo rebobinar
+    @Volatile var rwSeekReq = -1       // pedido de salto (ponto da linha do tempo)
+    @Volatile var rwPos = 0
+    @Volatile var rwCount = 0
+    private var rwFrac = 0.0
     @Volatile var volume = 1f
     @Volatile var muted = false
     @Volatile private var quit = false
@@ -56,6 +64,35 @@ class EmuThread(
 
     fun stateFile(slot: Int) = File(stateDir, "${rom.id}.s$slot")
     fun autoFile() = File(stateDir, "${rom.id}.auto")
+
+    fun nominalFps(): Double = fps
+
+    /** Abre a linha do tempo. cb(true) se existe algo para rebobinar. */
+    fun enterRewind(cb: (Boolean) -> Unit) = post {
+        val n = if (rwMode) -1 else Native.rewindBegin()
+        if (n < 0) {
+            cb(false)
+        } else {
+            rwCount = n
+            rwPos = n
+            rwFrac = n.toDouble()
+            rwDir = 0
+            rwSeekReq = -1
+            rwMode = true
+            Native.clearAudio()
+            cb(true)
+        }
+    }
+
+    /** Fecha a linha do tempo e continua jogando do ponto em que parou. */
+    fun exitRewind() = post {
+        if (rwMode) {
+            Native.rewindEnd()
+            rwMode = false
+            rwDir = 0
+            Native.clearAudio()
+        }
+    }
 
     fun saveTo(f: File, cb: (Boolean) -> Unit) = post { cb(writeState(f)) }
     fun loadFrom(f: File, cb: (Boolean) -> Unit) = post { cb(readState(f)) }
@@ -122,7 +159,7 @@ class EmuThread(
     fun flushSaves() = post {
         if (ready) {
             saveSram()
-            if (Prefs.bool("autosave", true)) writeState(autoFile())
+            if (Prefs.bool("autosave", true) && !rwMode) writeState(autoFile())
         }
     }
 
@@ -297,9 +334,34 @@ class EmuThread(
                     wasPaused = false
                     next = System.nanoTime()
                 }
+                // ---- modo rebobinar: o jogo fica parado; so o cursor da linha do tempo anda ----
+                if (rwMode) {
+                    Native.clearAudio()
+                    val req = rwSeekReq
+                    if (req >= 0) {
+                        rwSeekReq = -1
+                        rwPos = Native.rewindSeek(req)
+                        rwFrac = rwPos.toDouble()
+                    }
+                    val d = rwDir
+                    if (d != 0) {
+                        rwFrac += d * rwSpeed / Native.REW_INTERVAL.toDouble()
+                        val idx = rwFrac.roundToInt().coerceIn(0, rwCount)
+                        if (idx != rwPos) rwPos = Native.rewindSeek(idx)
+                        if ((d < 0 && rwFrac <= 0.0) || (d > 0 && rwFrac >= rwCount.toDouble())) {
+                            rwDir = 0
+                            rwFrac = rwPos.toDouble()
+                        }
+                    }
+                    next += (1_000_000_000.0 / fps).toLong()
+                    val nowR = System.nanoTime()
+                    if (next > nowR) waitUntil(next) else if (nowR - next > 100_000_000L) next = nowR
+                    continue
+                }
+
                 val sp = speed
-                val didRewind = rewinding && Native.rewind()
-                if (!didRewind) Native.runFrame()
+                val didRewind = false
+                Native.runFrame()
 
                 // ---- audio: so escreve; o ritmo e dado pelo relogio, ajustado pelo nivel do buffer ----
                 val t = track
@@ -358,7 +420,7 @@ class EmuThread(
         } finally {
             try {
                 saveSram()
-                if (Prefs.bool("autosave", true)) writeState(autoFile())
+                if (Prefs.bool("autosave", true) && !rwMode) writeState(autoFile())
             } catch (_: Throwable) { }
             try { Native.shutdown() } catch (_: Throwable) { }
             track?.release()
