@@ -238,6 +238,11 @@
             android:title="Modo canhoto (inverte os lados)"
             android:defaultValue="false" />
         <SwitchPreferenceCompat
+            android:key="show_super"
+            android:title="Mostrar botão SUPER (vira Super Sonic)"
+            android:summary="Aperta o pulo duas vezes por você. Precisa das 7 esmeraldas e de 50 anéis."
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
             android:key="show_quick"
             android:title="Mostrar botões de salvar/carregar rápido"
             android:defaultValue="false" />
