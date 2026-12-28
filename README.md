@@ -37,7 +37,7 @@ Tem passo a passo com explicação logo abaixo. 👇
 - **8 slots de save state** com miniatura e data, **save rápido/carregar rápido** e **estado automático ao sair**.
 
 ### ⏪ Tempo
-- **Rebobinar** o jogo (segurar o botão ◀◀ na tela ou o **L2** do controle).
+- **Rebobinar com linha do tempo:** toque em ◀◀ (ou **L2**) e o jogo para. Aparece uma barra onde você **volta, avança e arrasta para qualquer ponto**, em câmera lenta se quiser. Quando achar o momento, toque em **PARAR E JOGAR DAQUI**.
 - **Avanço rápido** de 2x a 6x (botão ▶▶ ou **R2**).
 - **Velocidade do jogo** de 0.5x (câmera lenta) a 4x, com o som acompanhando até 2x.
 
@@ -59,7 +59,8 @@ Tem passo a passo com explicação logo abaixo. 👇
 ### 🕹️ Controles
 - **Direcional redondo** com cruz dentro (fixo ou **flutuante**, que aparece onde você toca), com diagonais e zona morta ajustável.
 - **Um botão de pulo** (no Sonic 3 todos os botões A/B/C pulam, então um só basta).
-- Botões **Start**, **Menu**, **Rebobinar**, **Avançar** e (opcional) **Salvar/Carregar rápido** na tela.
+- Botões **Start**, **SUPER**, **Menu**, **Rebobinar**, **Avançar** e (opcional) **Salvar/Carregar rápido** na tela.
+- **Botão SUPER ⚡:** aperta o pulo duas vezes por você, que é o que o Sonic 3 pede para virar **Super Sonic** (precisa das 7 esmeraldas do caos e de 50 anéis).
 - **Editar controles:** arraste e mude o tamanho de cada botão (retrato e paisagem separados).
 - Tamanho geral, opacidade, vibração e **modo canhoto**.
 - **Controle físico** (Bluetooth/USB) e teclado, com **mapeamento de botões**. O 1º controle é o jogador 1 e o 2º é o jogador 2.
@@ -151,7 +152,7 @@ Dica: em **Configurações → Controles na tela** você também muda o tamanho 
 
 1. Conecte o controle ao celular (pareie por Bluetooth ou ligue por cabo OTG).
 2. Abra o jogo e aperte qualquer botão: ele já funciona.
-3. **Padrão (controle estilo Xbox):** X = pulo (A), A = pulo (B), B = pulo (C), Start = Start, Select = Mode. O botão **Xbox/Home** abre o menu, **L2** rebobina e **R2** avança rápido.
+3. **Padrão (controle estilo Xbox):** X = pulo (A), A = pulo (B), B = pulo (C), Start = Start, Select = Mode. O botão **Xbox/Home** abre o menu, **L2** abre o rebobinar e **R2** avança rápido.
 4. **Teclado:** setas ou WASD para andar, J / K / L para pular, Enter = Start, Tab = Mode.
 5. Para trocar os botões: **Configurações → Controle físico → Mapear botões do controle** e siga as instruções na tela.
 6. O **segundo controle** vira o **jogador 2** automaticamente.
@@ -165,7 +166,31 @@ Dica: em **Configurações → Controles na tela** você também muda o tamanho 
 - **Salvar estado / Carregar estado:** menu do jogo → escolha um dos 8 slots (cada um mostra a miniatura e a data).
 - **Save rápido:** ative **Mostrar botões de salvar/carregar rápido** em **Configurações → Controles na tela** e use os botões SALVAR e CARREGAR na tela. Também dá para usar pelo menu → **Salvar / carregar rápido**.
 - **Continuar de onde parei:** ao sair do jogo, o app guarda um estado automático (dá para desligar em Configurações). Na tela inicial aparece o botão **Continuar de onde parei**.
-- **Rebobinar:** segure o botão **◀◀** na tela (ou **L2**). Dá para desligar em **Configurações → Jogo**, se o seu celular for fraco.
+- **Rebobinar:** veja o tutorial logo abaixo. Dá para desligar em **Configurações → Jogo**, se o seu celular for fraco.
+
+</details>
+
+<details>
+<summary><b>⏪ Rebobinar e avançar no tempo (linha do tempo)</b></summary>
+
+1. Durante o jogo, toque no botão **◀◀** (ou aperte **L2** no controle). O jogo **para** e aparece a barra de rebobinar.
+2. Para **voltar**: toque em **◀** (volta sozinho, devagar). Para **avançar**: toque em **▶**. **⏸** pausa onde estiver.
+3. **⏮** e **⏭** andam **um passinho** para trás ou para a frente (cada passo são 3 quadros).
+4. Arraste a **barra** para pular direto para qualquer momento. A etiqueta mostra quantos segundos atrás você está.
+5. O botão da direita muda a **velocidade** (0.25x, 0.5x, 1x, 2x). Começa em 0.5x para dar para ver o que acontece.
+6. Achou o ponto certo? Toque em **■ PARAR E JOGAR DAQUI**. O jogo continua exatamente desse momento (o que vinha depois é descartado).
+7. No **controle**: esquerda/direita andam no tempo, e qualquer botão de ação (ou L2 de novo) = parar e jogar.
+
+O histórico fica guardado de forma compacta (até 96 MB), então dá para voltar bastante tempo. Ele começa vazio sempre que você abre o jogo.
+
+</details>
+
+<details>
+<summary><b>⚡ Virar Super Sonic com o botão SUPER</b></summary>
+
+1. Para virar Super Sonic no Sonic 3 você precisa ter as **7 esmeraldas do caos** e pelo menos **50 anéis**.
+2. Aí, no jogo, você pula e aperta o pulo **de novo no ar**. O botão **SUPER ⚡** faz isso sozinho com um toque só.
+3. Não gostou do botão? Desligue em **Configurações → Controles na tela → Mostrar botão SUPER**, ou mude a posição dele em **Editar controles**.
 
 </details>
 

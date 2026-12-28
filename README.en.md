@@ -21,10 +21,10 @@ The only "hard" part is **building the app (APK)** once, and GitHub does it for 
 - **Simple home screen:** one button. *ESCOLHER ROM* (pick ROM) becomes *▶ JOGAR* (play). Tap to play, **long-press** to swap or delete the ROM. A *Continuar de onde parei* (resume) button appears when an auto-state exists.
 - ROMs: `.md .bin .gen .smd .zip`. Works with every Sonic 3 version (Sonic 3, Sonic & Knuckles, Sonic 3 & Knuckles, other regions) and other Mega Drive games.
 - **Saves:** automatic battery save, 8 save-state slots with thumbnails, quick save/load, auto state on exit.
-- **Time:** rewind, fast-forward (2x-6x), slow motion, game speed 0.5x-4x.
+- **Time:** rewind with a **timeline** (tap ◀◀ and the game pauses: go back, go forward or drag to any moment, in slow motion if you want, then tap *PARAR E JOGAR DAQUI* to keep playing from there), fast-forward (2x-6x), slow motion, game speed 0.5x-4x.
 - **Video:** 7 filters (sharp, smooth, sharp-bilinear, scanlines, CRT, LCD, arcade), curvature, vignette, glow, RGB shift, VHS noise, ghosting, brightness/contrast/saturation, tints (B&W, sepia, Game Boy, inverted, night), **11 one-tap presets**, core NTSC filter, overscan, aspect modes, FPS counter, 60 Hz lock.
 - **Audio:** volume, mono/stereo, FM chip choice (MAME/Nuked), separate music/effects volume, low-pass filter.
-- **Controls:** round D-pad with a cross inside (fixed or floating), a single jump button, Start/Menu/Rewind/Fast-forward, optional quick save/load buttons, move/resize every button (portrait and landscape separately), opacity, size, haptics, left-handed mode.
+- **Controls:** round D-pad with a cross inside (fixed or floating), a single jump button, Start/**SUPER**/Menu/Rewind/Fast-forward, optional quick save/load buttons, move/resize every button (portrait and landscape separately), opacity, size, haptics, left-handed mode.
 - **Gamepad & keyboard** with button remapping; the 2nd gamepad is player 2. Optional auto-hide of on-screen buttons when a gamepad is used.
 - **Cheats** (Game Genie / Action Replay), screenshots, forced region, no sprite limit.
 
@@ -51,8 +51,10 @@ The only "hard" part is **building the app (APK)** once, and GitHub does it for 
 ## 🧩 Quick guides
 
 - **Move/resize buttons:** menu → *Editar controles* → drag a button; tap it and use **+ / −**; tap *Concluído*.
-- **Gamepad:** just connect and press a button. Default (Xbox style): X/A/B = jump, Start = Start, Xbox/Home = menu, L2 = rewind, R2 = fast-forward. Remap in *Configurações → Controle físico*.
+- **Gamepad:** just connect and press a button. Default (Xbox style): X/A/B = jump, Start = Start, Xbox/Home = menu, L2 = open rewind, R2 = fast-forward. Remap in *Configurações → Controle físico*.
 - **Screen look:** menu → *Predefinições de imagem* (presets), or *Configurações → Efeitos de tela* for detailed sliders.
+- **SUPER button:** presses jump twice for you, which is how Sonic 3 transforms into Super Sonic (needs all 7 Chaos Emeralds and 50 rings).
+- **Rewind timeline:** tap ◀◀ (or L2) → ◀ plays backward, ▶ forward, ⏮/⏭ step, drag the bar to jump, the speed pill cycles 0.25x-2x (starts at 0.5x), **■ PARAR E JOGAR DAQUI** resumes from that exact moment. On a gamepad: left/right move in time, any action button resumes.
 - **Cheats:** menu → *Trapaças* → *Adicionar*. Game Genie `XXXX-XXXX` or Action Replay `XXXXXX:XXXX`.
 - **Stuttering:** turn on *Mostrar FPS* (should be about 60), keep *Travar a tela em 60 Hz* on, and keep the game speed at 1x. On weak phones turn off Rewind and heavy effects.
 - **No sound:** check the media volume, then menu → *Informações de som*; if the sample counter does not rise, open an issue with that text.
